@@ -3221,9 +3221,9 @@ export default function App() {
       clearRoomUrlParams();
     };
     const isGameOver =
-      (activeGameType === 'bigtwo' && gameStateBigtwo.gameStatus === 'GAME_OVER') ||
-      (activeGameType === 'game41' && (gameState41.gameStatus === 'game_over' || gameState41.gameStatus === 'GAME_OVER')) ||
-      (activeGameType === 'sevens' && gameState.gameStatus === GAME_STATUS.GAME_OVER);
+      (activeGameType === 'bigtwo' && gameStateBigtwo?.gameStatus === 'GAME_OVER') ||
+      (activeGameType === 'game41' && (gameState41?.gameStatus === 'game_over' || gameState41?.gameStatus === 'GAME_OVER')) ||
+      (activeGameType === 'sevens' && gameState?.gameStatus === GAME_STATUS.GAME_OVER);
 
     if (isMultiplayerMode && currentRoom) {
       if (isGameOver || confirm('Keluar dari room online dan kembali ke menu pemilihan mode?')) {
@@ -3516,9 +3516,9 @@ export default function App() {
     isMultiplayerMode && (!currentRoom || !isParticipant || currentRoom.status === 'lobby');
 
   const isGameOver =
-    (activeGameType === 'bigtwo' && (gameStateBigtwo.gameStatus === 'GAME_OVER' || gameStateBigtwo.status === 'finished')) ||
-    (activeGameType === 'game41' && (gameState41.gameStatus === 'game_over' || gameState41.gameStatus === 'GAME_OVER')) ||
-    (activeGameType === 'sevens' && (gameState.gameStatus === GAME_STATUS.GAME_OVER || gameState.gameStatus === 'GAME_OVER'));
+    (activeGameType === 'bigtwo' && (gameStateBigtwo?.gameStatus === 'GAME_OVER' || gameStateBigtwo?.status === 'finished')) ||
+    (activeGameType === 'game41' && (gameState41?.gameStatus === 'game_over' || gameState41?.gameStatus === 'GAME_OVER')) ||
+    (activeGameType === 'sevens' && (gameState?.gameStatus === GAME_STATUS.GAME_OVER || gameState?.gameStatus === 'GAME_OVER'));
 
   const isAnyModalOpen =
     isGameOver ||
@@ -3946,7 +3946,16 @@ export default function App() {
 
       {/* Main Game Table Container */}
       <main className="game-layout">
-        <ErrorBoundary>
+        <ErrorBoundary
+          name="game-table"
+          resetKey={`${activeGameType}_${
+            activeGameType === 'bigtwo'
+              ? `${gameStateBigtwo?.matchId || ''}_${gameStateBigtwo?.stateVersion || 0}`
+              : activeGameType === 'game41'
+              ? `${gameState41?.matchId || ''}_${gameState41?.stateVersion || 0}`
+              : `${gameState?.matchId || ''}_${gameState?.stateVersion || 0}`
+          }`}
+        >
         {/* Dealing & Shuffling Casino Animation Overlay */}
         <ShuffleDealingAnimation
           isActive={isDealingAnimationActive}
@@ -4360,6 +4369,7 @@ export default function App() {
         (gameStateBigtwo?.gameStatus === 'GAME_OVER' ||
           gameStateBigtwo?.gameStatus === 'game_over' ||
           Boolean(gameStateBigtwo?.winner && gameStateBigtwo?.rankings?.length > 0)) && (
+        <ErrorBoundary name="bigtwo-gameover" resetKey={gameStateBigtwo?.matchId || ''} silent>
         <GameOverBigTwoModal
           gameState={gameStateBigtwo}
           results={gameStateBigtwo}
@@ -4376,9 +4386,11 @@ export default function App() {
             getLocalPlayerName()
           }
         />
+        </ErrorBoundary>
       )}
 
       {/* Cumulative Scoreboard Modal (Khusus Sesi Meja Saat Bermain) */}
+      <ErrorBoundary name="session-scoreboard" resetKey={showScoreboardModal} silent>
       <ScoreboardModal
         isOpen={showScoreboardModal}
         onClose={() => setShowScoreboardModal(false)}
@@ -4397,6 +4409,7 @@ export default function App() {
           setDirectChatPartner(player);
         }}
       />
+      </ErrorBoundary>
 
       {/* Rules Guide Modals */}
       {showRulesModal && <RulesGuideModal onClose={() => setShowRulesModal(false)} />}
@@ -4410,15 +4423,16 @@ export default function App() {
 
       {/* First Turn Picker Wheel Modal (Universal for Big Two, Game 41, Sevens > 4 Players) */}
       {bigTwoWheelPicker?.isOpen && (
+        <ErrorBoundary name="first-turn-wheel" silent>
         <BigTwoFirstTurnWheel
           isOpen={bigTwoWheelPicker.isOpen}
           players={
             bigTwoWheelPicker.players ||
             (activeGameType === 'bigtwo'
-              ? gameStateBigtwo.players
+              ? gameStateBigtwo?.players
               : activeGameType === 'game41'
-              ? gameState41.players
-              : gameState.players)
+              ? gameState41?.players
+              : gameState?.players) || []
           }
           targetPlayerId={bigTwoWheelPicker.targetPlayerId}
           onComplete={handleBigTwoWheelComplete}
@@ -4428,6 +4442,7 @@ export default function App() {
           isHost={isHost}
           gameType={bigTwoWheelPicker.gameType || activeGameType}
         />
+        </ErrorBoundary>
       )}
 
       {/* Settings / Config Modal */}

@@ -52,8 +52,9 @@ export default function TableBigTwo({
 
   const currentTrick = gameState?.currentTrick || {};
   const tableCombo = currentTrick.combo || null;
-  const isFreeTurn =
-    !tableCombo || !currentTrick.cards || currentTrick.cards.length === 0;
+  // Defensive: ignore malformed/null cards arriving from partial realtime payloads
+  const trickCards = Array.isArray(currentTrick.cards) ? currentTrick.cards.filter(Boolean) : [];
+  const isFreeTurn = !tableCombo || trickCards.length === 0;
 
   // Evaluate currently selected cards in real-time (Must be top-level hook before any early return)
   const selectedEval = useMemo(() => {
@@ -98,10 +99,10 @@ export default function TableBigTwo({
     : gameState.players.find((p) => p.id === gameState.currentPlayer) ||
       gameState.players[0] || { id: 'player_1', name: 'Pemain' };
 
-  const myHand =
-    (myPlayer?.id && gameState.hands && gameState.hands[myPlayer.id]) || [];
+  const rawMyHand = myPlayer?.id && gameState.hands ? gameState.hands[myPlayer.id] : null;
+  const myHand = Array.isArray(rawMyHand) ? rawMyHand.filter(Boolean) : [];
   const opponentPlayers = (gameState.players || []).filter(
-    (p) => p.id !== myPlayer?.id
+    (p) => p && p.id !== myPlayer?.id
   );
 
   const toggleSelectCard = (card) => {
@@ -335,7 +336,7 @@ export default function TableBigTwo({
             </div>
 
             <div className="trick-cards-display">
-              {currentTrick.cards.map((card, idx) => (
+              {trickCards.map((card, idx) => (
                 <div key={card.id || idx} className="table-card-item">
                   <CardView card={card} isPlayable={false} size="medium" />
                 </div>
