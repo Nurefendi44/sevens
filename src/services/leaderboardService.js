@@ -470,12 +470,14 @@ export function cachePlayerAvatar(nameOrId, avatar) {
       if (typeof localStorage !== 'undefined') {
         const raw = localStorage.getItem('sevens_known_avatars');
         const map = raw ? JSON.parse(raw) : {};
-        map[key] = avatar;
-        // Limit cache size to 100 entries
-        const keys = Object.keys(map);
-        if (keys.length > 100) {
-          delete map[keys[0]];
+        delete map[key];
+        // Skip persisting oversized photos (> ~150 KB); they stay in the in-memory cache only
+        if (String(avatar).length <= 150000) {
+          map[key] = avatar;
         }
+        // Limit cache size to 40 entries (oldest first) so base64 photos cannot fill localStorage
+        const keys = Object.keys(map);
+        keys.slice(0, Math.max(0, keys.length - 40)).forEach((k) => delete map[k]);
         localStorage.setItem('sevens_known_avatars', JSON.stringify(map));
       }
     } catch {}
