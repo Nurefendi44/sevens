@@ -59,8 +59,8 @@ export function extractCleanRoomCode(rawText) {
     return roomParamMatch[1].toUpperCase();
   }
 
-  // 2. Check for explicit game prefix pattern (B2-XXXX, R41-XXXX, SV-XXXX)
-  const prefixMatch = text.match(/\b(B2-[A-Za-z0-9]{3,6}|R41-[A-Za-z0-9]{3,6}|SV-[A-Za-z0-9]{3,6})\b/i);
+  // 2. Check for explicit game prefix pattern (B2-XXXX, R41-XXXX, JK-XXXX, SV-XXXX)
+  const prefixMatch = text.match(/\b(B2-[A-Za-z0-9]{3,6}|R41-[A-Za-z0-9]{3,6}|JK-[A-Za-z0-9]{3,6}|SV-[A-Za-z0-9]{3,6})\b/i);
   if (prefixMatch) {
     return prefixMatch[1].toUpperCase();
   }
@@ -110,6 +110,16 @@ const GAME_META = {
     cards: [
       { rank: '2', suit: '♠', tone: 'gold' },
       { rank: '2', suit: '♦', tone: 'red' },
+    ],
+  },
+  jengkes: {
+    title: 'Remi Jengkes',
+    subtitle: 'REMI JENGKES & PENTUNG MULTIPLAYER',
+    badge: '🃏 REMI JENGKES (MAKS 7)',
+    theme: 'gold',
+    cards: [
+      { rank: 'A', suit: '♠', tone: 'gold' },
+      { rank: 'JOKER', suit: '🃏', tone: 'red' },
     ],
   },
 };
@@ -524,6 +534,12 @@ export default function MultiplayerLobby({
     if (activeGameType === 'game41') {
       return 'Setiap pemain memegang 4 kartu • Kumpulkan kombinasi 41 poin satu kembang!';
     }
+    if (activeGameType === 'jengkes') {
+      if (count >= 5) {
+        return `Otomatis Double Deck (104 Kartu + Indikator Joker Acak) • ${count} Pemain mendapat 7 kartu awal. Awas Pentung 10x!`;
+      }
+      return `Single Deck (52 Kartu + Indikator Joker Acak) • ${count} Pemain mendapat 7 kartu awal. Awas Pentung 10x!`;
+    }
     // Sevens
     if (count === 2) return 'Duel 1 vs 1 • Setiap pemain memegang 26 kartu.';
     if (count === 3) return 'Setiap pemain mendapat 17 kartu (7♠ otomatis terbuka di meja).';
@@ -921,7 +937,7 @@ export default function MultiplayerLobby({
 
                   {/* 5 Pill Buttons Horizontal */}
                   <div className="mp-count-grid">
-                    {[2, 3, 4, 5, 6].map((num) => (
+                    {(activeGameType === 'jengkes' ? [2, 3, 4, 5, 6, 7] : [2, 3, 4, 5, 6]).map((num) => (
                       <button
                         key={num}
                         type="button"

@@ -43,8 +43,9 @@ import '../styles/scoreboardModal.css';
 const GAME_TABS = [
   { id: 'all', label: 'Semua Game', shortLabel: 'Global', icon: '👑', subtitle: 'Hall of Fame Gabungan' },
   { id: 'sevens', label: 'Tujuh Sekop', shortLabel: '7 Sekop', icon: '♠️', subtitle: 'Supreme Sevens' },
-  { id: 'bigtwo', label: 'Big Two', shortLabel: 'Big Two', icon: '🃏', subtitle: 'Supreme Capsa Banting' },
+  { id: 'bigtwo', label: 'Big Two', shortLabel: 'Big Two', icon: '🔥', subtitle: 'Supreme Capsa Banting' },
   { id: 'game41', label: 'Remi 41', shortLabel: 'Remi 41', icon: '🎯', subtitle: 'Supreme Kartu 41' },
+  { id: 'jengkes', label: 'Remi Jengkes', shortLabel: 'Jengkes', icon: '🃏', subtitle: 'Supreme Remi Jengkes' },
 ];
 
 export default function ScoreboardModal({
@@ -233,13 +234,20 @@ export default function ScoreboardModal({
 
   if (!isOpen) return null;
 
-  // Local session sorting: sort by wins (Juara 1) DESC, then score (total points) DESC, then games ASC
+  // Local session sorting:
+  // - For Remi Jengkes: strictly by accumulated score DESC (no Juara 1 column)
+  // - For other games: wins (Juara 1) DESC, then score DESC, then games DESC
+  const isJengkesSession = activeGameType === 'jengkes';
   const sortedLocalScores = [...scoreboardData].sort((a, b) => {
+    const scoreA = Number(a.score || 0);
+    const scoreB = Number(b.score || 0);
+    if (isJengkesSession) {
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return Number(b.games || 0) - Number(a.games || 0);
+    }
     const winsA = Number(a.wins || 0);
     const winsB = Number(b.wins || 0);
     if (winsB !== winsA) return winsB - winsA;
-    const scoreA = Number(a.score || 0);
-    const scoreB = Number(b.score || 0);
     if (scoreB !== scoreA) return scoreB - scoreA;
     return Number(b.games || 0) - Number(a.games || 0);
   });
@@ -830,7 +838,7 @@ export default function ScoreboardModal({
                     <th className="col-player">PEMAIN</th>
                     <th className="col-tier">TIER SESI</th>
                     <th className="col-wr">MAIN</th>
-                    <th className="col-wins">JUARA 1</th>
+                    {!isJengkesSession && <th className="col-wins">JUARA 1</th>}
                     <th className="col-score">★ SKOR</th>
                   </tr>
                 </thead>
@@ -957,9 +965,11 @@ export default function ScoreboardModal({
                           <td className="col-wr">
                             <span className="mlbb-match-count">{games} Match</span>
                           </td>
-                          <td className="col-wins">
-                            <span className="mlbb-wins-badge">🏆 {wins}</span>
-                          </td>
+                          {!isJengkesSession && (
+                            <td className="col-wins">
+                              <span className="mlbb-wins-badge">🏆 {wins}</span>
+                            </td>
+                          )}
                           <td className="col-score">
                             <span className="mlbb-score-star">
                               <span className="star-glyph">★</span>
@@ -971,7 +981,7 @@ export default function ScoreboardModal({
                     })
                   ) : (
                     <tr>
-                      <td colSpan="6" className="mlbb-empty-cell">
+                      <td colSpan={isJengkesSession ? 5 : 6} className="mlbb-empty-cell">
                         Belum ada riwayat pertandingan yang selesai di sesi meja ini.
                       </td>
                     </tr>
@@ -982,7 +992,9 @@ export default function ScoreboardModal({
 
             <div className="mlbb-session-footer">
               <span className="mlbb-session-note">
-                * Juara 1 = Jumlah Menang • ★ Skor = Total poin yang dikumpulkan selama sesi ini
+                {isJengkesSession
+                  ? '* Urutan peringkat Remi Jengkes dihitung murni berdasarkan ★ Akumulasi Skor Total selama sesi ini'
+                  : '* Juara 1 = Jumlah Menang • ★ Skor = Total poin yang dikumpulkan selama sesi ini'}
               </span>
               {onResetScoreboard && (
                 <button

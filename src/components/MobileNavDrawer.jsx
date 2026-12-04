@@ -80,9 +80,9 @@ export default function MobileNavDrawer({
         <div className="mobile-drawer-header">
           <div className="mobile-drawer-brand">
             <span style={{ color: '#fbbf24', fontSize: '1.25rem' }}>
-              {activeGameType === 'game41' ? '🃏' : '♠'}
+              {activeGameType === 'game41' ? '🃏' : activeGameType === 'jengkes' ? '🃏' : '♠'}
             </span>
-            <span>{activeGameType === 'game41' ? 'MENU REMI 41' : 'MENU SEVENS'}</span>
+            <span>{activeGameType === 'game41' ? 'MENU REMI 41' : activeGameType === 'jengkes' ? 'MENU JENGKES' : 'MENU SEVENS'}</span>
           </div>
           <button
             className="mobile-drawer-close-btn"
@@ -384,7 +384,7 @@ export default function MobileNavDrawer({
             </div>
             <div className="menu-item-text">
               <span>Buku Aturan Permainan</span>
-              <small>{activeGameType === 'game41' ? 'Penjelasan aturan & strategi Remi 41' : 'Penjelasan Rule 1 - 6 & Kartu As'}</small>
+              <small>{activeGameType === 'game41' ? 'Penjelasan aturan & strategi Remi 41' : activeGameType === 'jengkes' ? 'Penjelasan kasta kartu & Pentung 10x' : 'Penjelasan Rule 1 - 6 & Kartu As'}</small>
             </div>
           </button>
 

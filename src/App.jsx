@@ -55,6 +55,19 @@ import RulesGuideBigTwoModal from './games/bigtwo/components/RulesGuideBigTwoMod
 import BigTwoFirstTurnWheel from './games/bigtwo/components/BigTwoFirstTurnWheel.jsx';
 import { initBigTwo, playComboBigTwo, passTurnBigTwo, setBotTakeoverBigTwo } from './games/bigtwo/engine/bigtwoEngine.js';
 
+import TableJengkes from './games/jengkes/components/TableJengkes.jsx';
+import GameOverJengkesModal from './games/jengkes/components/GameOverJengkesModal.jsx';
+import RulesGuideJengkesModal from './games/jengkes/components/RulesGuideJengkesModal.jsx';
+import {
+  initJengkes,
+  drawFromDeckJengkes,
+  drawFromDiscardJengkes,
+  undoDiscardDrawJengkes,
+  meldCardsJengkes,
+  discardCardJengkes,
+  setBotTakeoverJengkes,
+} from './games/jengkes/engine/jengkesEngine.js';
+
 import ActionAnnouncementPopup from './components/ActionAnnouncementPopup.jsx';
 import LiveChatOverlay from './components/LiveChatOverlay.jsx';
 import FloatingReactionsOverlay from './components/FloatingReactionsOverlay.jsx';
@@ -69,6 +82,7 @@ import {
   chooseSevensBotMove,
   chooseGame41BotMove,
   chooseBigTwoBotMove,
+  chooseJengkesBotMove,
   SINGLE_HUMAN_ID,
 } from './engine/botAI.js';
 
@@ -363,6 +377,32 @@ export default function App() {
     return initBigTwo({ playerCount: 4 });
   });
   const [showRulesBigtwoModal, setShowRulesBigtwoModal] = useState(false);
+
+  // Remi Jengkes State (2-7 players)
+  const [gameStateJengkes, setGameStateJengkes] = useState(() => {
+    if (typeof localStorage !== 'undefined') {
+      const session = getActiveSession();
+      if (session.roomCode) {
+        try {
+          const cached = localStorage.getItem('sevens_cached_room');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (
+              parsed &&
+              parsed.code === session.roomCode &&
+              parsed.game_state?.gameType === 'jengkes' &&
+              parsed.game_state?.players &&
+              parsed.game_state?.hands
+            ) {
+              return parsed.game_state;
+            }
+          }
+        } catch (e) {}
+      }
+    }
+    return initJengkes({ playerCount: 4 });
+  });
+  const [showRulesJengkesModal, setShowRulesJengkesModal] = useState(false);
   const [bigTwoWheelPicker, setBigTwoWheelPicker] = useState(null);
   const [pendingBigTwoWheel, setPendingBigTwoWheel] = useState(null);
   const completedWheelKeyRef = useRef(null);
@@ -384,6 +424,7 @@ export default function App() {
   const gameStateRef = useRef(gameState);
   const gameState41Ref = useRef(gameState41);
   const gameStateBigtwoRef = useRef(gameStateBigtwo);
+  const gameStateJengkesRef = useRef(gameStateJengkes);
   const currentRoomRef = useRef(currentRoom);
   const isHostRef = useRef(isHost);
   const activeGameTypeRef = useRef(activeGameType);
@@ -398,6 +439,9 @@ export default function App() {
   useEffect(() => {
     gameStateBigtwoRef.current = gameStateBigtwo;
   }, [gameStateBigtwo]);
+  useEffect(() => {
+    gameStateJengkesRef.current = gameStateJengkes;
+  }, [gameStateJengkes]);
   useEffect(() => {
     currentRoomRef.current = currentRoom;
   }, [currentRoom]);
@@ -451,6 +495,8 @@ export default function App() {
                 ? gameStateBigtwo
                 : activeGameType === 'game41'
                 ? gameState41
+                : activeGameType === 'jengkes'
+                ? gameStateJengkes
                 : gameState;
             if (activeState && activeState.players) {
               parsed.game_state = activeState;
@@ -460,7 +506,7 @@ export default function App() {
         }
       } catch (e) {}
     }
-  }, [gameState, gameStateBigtwo, gameState41, currentRoom?.code, currentRoom?.status, activeGameType]);
+  }, [gameState, gameStateBigtwo, gameState41, gameStateJengkes, currentRoom?.code, currentRoom?.status, activeGameType]);
 
   const prevTurnNumberRef = useRef(gameState.turnNumber);
 
@@ -550,6 +596,7 @@ export default function App() {
             if (room.status === 'lobby') {
               setGameStateBigtwo({});
               setGameState41({});
+              setGameStateJengkes({});
             } else if (room.game_state?.players) {
               if (roomGameType === 'bigtwo') {
                 setGameStateBigtwo((prev) => {
@@ -561,6 +608,12 @@ export default function App() {
                 setGameState41((prev) => {
                   const next = shouldApplyIncomingGameState(prev, room.game_state) ? room.game_state : prev;
                   gameState41Ref.current = next;
+                  return next;
+                });
+              } else if (roomGameType === 'jengkes') {
+                setGameStateJengkes((prev) => {
+                  const next = shouldApplyIncomingGameState(prev, room.game_state) ? room.game_state : prev;
+                  gameStateJengkesRef.current = next;
                   return next;
                 });
               } else {
@@ -664,6 +717,7 @@ export default function App() {
             if (room.status === 'lobby') {
               setGameStateBigtwo({});
               setGameState41({});
+              setGameStateJengkes({});
               return;
             }
             if (room.game_state?.players) {
@@ -679,6 +733,12 @@ export default function App() {
                 setGameState41((prev) => {
                   const next = shouldApplyIncomingGameState(prev, room.game_state) ? room.game_state : prev;
                   gameState41Ref.current = next;
+                  return next;
+                });
+              } else if (incomingType === 'jengkes') {
+                setGameStateJengkes((prev) => {
+                  const next = shouldApplyIncomingGameState(prev, room.game_state) ? room.game_state : prev;
+                  gameStateJengkesRef.current = next;
                   return next;
                 });
               } else {
@@ -1139,6 +1199,52 @@ export default function App() {
           multiplayerAdapter.requestRoomStateSync(roomCode, myId);
         }
       }
+    } else if (
+      delta.gameType === 'jengkes' ||
+      delta.type === 'DRAW_DECK_JENGKES' ||
+      delta.type === 'DRAW_DISCARD_JENGKES' ||
+      delta.type === 'UNDO_DISCARD_JENGKES' ||
+      delta.type === 'MELD_JENGKES' ||
+      delta.type === 'DISCARD_JENGKES'
+    ) {
+      const currentState = gameStateJengkesRef.current;
+      if (!currentState || !currentState.players) return;
+
+      const check = isDeltaOutdatedOrSkipped(currentState);
+      if (check === 'ignore') return;
+      if (check === 'resync') {
+        if (roomCode) multiplayerAdapter.requestRoomStateSync(roomCode, myId);
+        return;
+      }
+
+      let res = null;
+      if (delta.type === 'DRAW_DECK_JENGKES') {
+        res = drawFromDeckJengkes(currentState, delta.playerId);
+      } else if (delta.type === 'DRAW_DISCARD_JENGKES') {
+        res = drawFromDiscardJengkes(currentState, delta.playerId, delta.takeCount || 1);
+      } else if (delta.type === 'UNDO_DISCARD_JENGKES') {
+        res = undoDiscardDrawJengkes(currentState, delta.playerId);
+      } else if (delta.type === 'MELD_JENGKES') {
+        res = meldCardsJengkes(currentState, delta.playerId, delta.cards || []);
+      } else if (delta.type === 'DISCARD_JENGKES') {
+        res = discardCardJengkes(currentState, delta.playerId, delta.card);
+      }
+
+      if (res?.success) {
+        gameStateJengkesRef.current = res.gameState;
+        setGameStateJengkes(res.gameState);
+        setPendingBigTwoWheel(null);
+        if (res.gameState.lastAction) {
+          setRecentActionPopup(res.gameState.lastAction);
+        }
+        if (delta.type === 'DISCARD_JENGKES') audio.closeCardSound();
+        else audio.playCardSound();
+        if (res.gameState.gameStatus === 'GAME_OVER') {
+          audio.victorySound();
+        }
+      } else if (roomCode) {
+        multiplayerAdapter.requestRoomStateSync(roomCode, myId);
+      }
     } else {
       // Sevens
       const currentState = gameStateRef.current;
@@ -1209,6 +1315,8 @@ export default function App() {
         ? gameStateBigtwoRef.current
         : activeType === 'game41'
         ? gameState41Ref.current
+        : activeType === 'jengkes'
+        ? gameStateJengkesRef.current
         : gameStateRef.current;
 
     if (activeState && activeState.players) {
@@ -1248,8 +1356,10 @@ export default function App() {
           // Reset local in-game state when returning to lobby
           gameStateBigtwoRef.current = {};
           gameState41Ref.current = {};
+          gameStateJengkesRef.current = {};
           setGameStateBigtwo({});
           setGameState41({});
+          setGameStateJengkes({});
           completedWheelKeyRef.current = null;
           setBigTwoWheelPicker(null);
           setPendingBigTwoWheel(null);
@@ -1315,6 +1425,29 @@ export default function App() {
                 if (action.isBusted) audio.closeCardSound?.();
                 else audio.victorySound?.();
               }
+            }
+            prevTurnNumberRef.current = nextState.turnNumber;
+          }
+          return;
+        }
+
+        if (detectedType === 'jengkes') {
+          setActiveGameType('jengkes');
+          if (nextState.players && nextState.hands) {
+            const prev = gameStateJengkesRef.current;
+            if (!shouldApplyIncomingGameState(prev, nextState)) return;
+            gameStateJengkesRef.current = nextState;
+            setGameStateJengkes(nextState);
+            if (nextState.lastAction) {
+              setRecentActionPopup(nextState.lastAction);
+              if (nextState.lastAction.type === 'DISCARD' || nextState.lastAction.type === 'CLOSE_DISCARD') {
+                audio.closeCardSound();
+              } else {
+                audio.playCardSound();
+              }
+            }
+            if (nextState.gameStatus === 'GAME_OVER') {
+              audio.victorySound();
             }
             prevTurnNumberRef.current = nextState.turnNumber;
           }
@@ -1412,7 +1545,7 @@ export default function App() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Room ${activeGameType === 'bigtwo' ? 'Capsa Banting' : activeGameType === 'game41' ? 'Remi 41' : 'Tujuh Sekop'}: ${currentRoom.code}`,
+          title: `Room ${activeGameType === 'bigtwo' ? 'Capsa Banting' : activeGameType === 'game41' ? 'Remi 41' : activeGameType === 'jengkes' ? 'Remi Jengkes' : 'Tujuh Sekop'}: ${currentRoom.code}`,
           url,
         });
         return;
@@ -1449,6 +1582,11 @@ export default function App() {
         setActiveGameType('game41');
         gameState41Ref.current = {};
         setGameState41({});
+      } else if (gameType === 'jengkes') {
+        activeGameTypeRef.current = 'jengkes';
+        setActiveGameType('jengkes');
+        gameStateJengkesRef.current = {};
+        setGameStateJengkes({});
       } else {
         activeGameTypeRef.current = 'sevens';
         setActiveGameType('sevens');
@@ -1514,6 +1652,9 @@ export default function App() {
       } else if (roomGame === 'game41') {
         gameState41Ref.current = res.room.game_state;
         setGameState41(res.room.game_state);
+      } else if (roomGame === 'jengkes') {
+        gameStateJengkesRef.current = res.room.game_state;
+        setGameStateJengkes(res.room.game_state);
       } else {
         gameStateRef.current = res.room.game_state;
         setGameState(res.room.game_state);
@@ -1527,6 +1668,9 @@ export default function App() {
       } else if (roomGame === 'game41') {
         gameState41Ref.current = {};
         setGameState41({});
+      } else if (roomGame === 'jengkes') {
+        gameStateJengkesRef.current = {};
+        setGameStateJengkes({});
       } else {
         const nextSev = initGame({ ...gameConfig, playerCount: capacity });
         gameStateRef.current = nextSev;
@@ -1610,13 +1754,14 @@ export default function App() {
     if (!room?.code) return;
     const isBigTwo = activeGameType === 'bigtwo' || room.game_state?.gameType === 'bigtwo';
     const isGame41 = activeGameType === 'game41' || room.game_state?.gameType === 'game41';
+    const isJengkes = activeGameType === 'jengkes' || room.game_state?.gameType === 'jengkes';
     const actualPlayerCount = room.players?.length || 4;
     const roomDeckMode = room.game_state?.config?.deckMode;
-    const effectiveDeckMode = isBigTwo && actualPlayerCount > 4
+    const effectiveDeckMode = (isBigTwo || isJengkes) && actualPlayerCount > 4
       ? (roomDeckMode || 'double')
       : 'single';
 
-    const determinedGame = isBigTwo ? 'bigtwo' : isGame41 ? 'game41' : 'sevens';
+    const determinedGame = isBigTwo ? 'bigtwo' : isGame41 ? 'game41' : isJengkes ? 'jengkes' : 'sevens';
     const carriedSessionScores = getMergedSessionScoresMap(determinedGame);
     const mmOverride = room.game_state?.matchmaking ? { roomPlayerCount: actualPlayerCount } : {};
     const configToUse = isBigTwo
@@ -1629,6 +1774,8 @@ export default function App() {
         }
       : isGame41
       ? { gameType: 'game41', sessionScores: carriedSessionScores, ...mmOverride }
+      : isJengkes
+      ? { gameType: 'jengkes', deckMode: effectiveDeckMode, sessionScores: carriedSessionScores, ...mmOverride }
       : { ...gameConfig, sessionScores: carriedSessionScores, ...mmOverride };
     if (actualPlayerCount > 4) {
       const wheelPlayers = room.players || [];
@@ -1659,6 +1806,11 @@ export default function App() {
         setActiveGameType('game41');
         gameState41Ref.current = res.gameState;
         setGameState41(res.gameState);
+      } else if (isJengkes) {
+        activeGameTypeRef.current = 'jengkes';
+        setActiveGameType('jengkes');
+        gameStateJengkesRef.current = res.gameState;
+        setGameStateJengkes(res.gameState);
       } else {
         activeGameTypeRef.current = 'sevens';
         setActiveGameType('sevens');
@@ -1696,6 +1848,8 @@ export default function App() {
       setGameStateBigtwo(initBigTwo({ playerCount: 4 }));
     } else if (activeGameType === 'game41') {
       setGameState41(initGame41({ playerCount: 4 }));
+    } else if (activeGameType === 'jengkes') {
+      setGameStateJengkes(initJengkes({ playerCount: 4 }));
     } else {
       setGameState(initGame(DEFAULT_CONFIG));
     }
@@ -1853,10 +2007,13 @@ export default function App() {
   // In local mode: The player whose turn it currently is (pass-and-play)
   const isBigTwoActive = activeGameType === 'bigtwo';
   const isGame41Active = activeGameType === 'game41';
+  const isJengkesActive = activeGameType === 'jengkes';
   const playersList = isBigTwoActive
     ? (gameStateBigtwo?.players || [])
     : isGame41Active
     ? (gameState41?.players || [])
+    : isJengkesActive
+    ? (gameStateJengkes?.players || [])
     : (gameState?.players || []);
 
   const trayPlayer = isMultiplayerMode
@@ -1868,6 +2025,8 @@ export default function App() {
           ? gameStateBigtwo?.currentPlayer
           : isGame41Active
           ? gameState41?.currentPlayer
+          : isJengkesActive
+          ? gameStateJengkes?.currentPlayer
           : gameState?.currentPlayer
       )) || playersList[0] || {};
 
@@ -1875,16 +2034,18 @@ export default function App() {
     ? (gameStateBigtwo?.hands?.[trayPlayer.id] || [])
     : isGame41Active
     ? (gameState41?.hands?.[trayPlayer.id] || [])
+    : isJengkesActive
+    ? (gameStateJengkes?.hands?.[trayPlayer.id] || [])
     : (gameState?.hands?.[trayPlayer.id] || []);
 
   const currentHand = useMemo(() => {
-    return (isGame41Active || isBigTwoActive) ? currentHandRaw : sortHand(currentHandRaw, handSortBy);
-  }, [currentHandRaw, handSortBy, isGame41Active, isBigTwoActive]);
+    return (isGame41Active || isBigTwoActive || isJengkesActive) ? currentHandRaw : sortHand(currentHandRaw, handSortBy);
+  }, [currentHandRaw, handSortBy, isGame41Active, isBigTwoActive, isJengkesActive]);
 
   const isMyTurn = isMultiplayerMode
-    ? (isBigTwoActive ? gameStateBigtwo?.currentPlayer === myPlayerId : isGame41Active ? gameState41?.currentPlayer === myPlayerId : gameState?.currentPlayer === myPlayerId)
+    ? (isBigTwoActive ? gameStateBigtwo?.currentPlayer === myPlayerId : isGame41Active ? gameState41?.currentPlayer === myPlayerId : isJengkesActive ? gameStateJengkes?.currentPlayer === myPlayerId : gameState?.currentPlayer === myPlayerId)
     : isSingleMode
-    ? (isBigTwoActive ? gameStateBigtwo?.currentPlayer === SINGLE_HUMAN_ID : isGame41Active ? gameState41?.currentPlayer === SINGLE_HUMAN_ID : gameState?.currentPlayer === SINGLE_HUMAN_ID)
+    ? (isBigTwoActive ? gameStateBigtwo?.currentPlayer === SINGLE_HUMAN_ID : isGame41Active ? gameState41?.currentPlayer === SINGLE_HUMAN_ID : isJengkesActive ? gameStateJengkes?.currentPlayer === SINGLE_HUMAN_ID : gameState?.currentPlayer === SINGLE_HUMAN_ID)
     : true; // In local mode, active player has turn
 
   // Seating around the poker table
@@ -2265,6 +2426,8 @@ export default function App() {
         ? gameStateBigtwo?.currentPlayer === (isMultiplayerMode ? myPlayerId : SINGLE_HUMAN_ID)
         : activeGameType === 'game41'
         ? gameState41?.currentPlayer === (isMultiplayerMode ? myPlayerId : SINGLE_HUMAN_ID)
+        : activeGameType === 'jengkes'
+        ? gameStateJengkes?.currentPlayer === (isMultiplayerMode ? myPlayerId : SINGLE_HUMAN_ID)
         : gameState?.currentPlayer === (isMultiplayerMode ? myPlayerId : SINGLE_HUMAN_ID))
     : false;
 
@@ -2343,6 +2506,190 @@ export default function App() {
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // REMI JENGKES ACTIONS
+  // ---------------------------------------------------------------------------
+  const isMyTurnJengkes = isMultiplayerMode
+    ? gameStateJengkes?.currentPlayer === myPlayerId
+    : isSingleMode
+    ? gameStateJengkes?.currentPlayer === SINGLE_HUMAN_ID
+    : true;
+
+  const handleDrawDeckJengkes = async () => {
+    if (isMultiplayerMode && currentRoomRef.current?.status !== 'playing') return;
+    const currentState = gameStateJengkesRef.current || gameStateJengkes;
+    const isCurrentBot = isBotPlayer(currentState, currentState?.currentPlayer);
+    const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
+    const res = drawFromDeckJengkes(currentState, actingPlayerId);
+    if (res.success) {
+      gameStateJengkesRef.current = res.gameState;
+      setGameStateJengkes(res.gameState);
+      if (res.gameState.lastAction) setRecentActionPopup(res.gameState.lastAction);
+      audio.playCardSound();
+      if (res.gameState.gameStatus === 'GAME_OVER') audio.victorySound();
+      if (isMultiplayerMode && currentRoomRef.current?.code) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, res.gameState, {
+          type: 'DRAW_DECK_JENGKES',
+          gameType: 'jengkes',
+          playerId: actingPlayerId,
+          actorClientId: myPlayerIdRef.current,
+        });
+      }
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleDrawDiscardJengkes = async (takeCount = 1) => {
+    if (isMultiplayerMode && currentRoomRef.current?.status !== 'playing') return;
+    const currentState = gameStateJengkesRef.current || gameStateJengkes;
+    const isCurrentBot = isBotPlayer(currentState, currentState?.currentPlayer);
+    const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
+    const res = drawFromDiscardJengkes(currentState, actingPlayerId, takeCount);
+    if (res.success) {
+      gameStateJengkesRef.current = res.gameState;
+      setGameStateJengkes(res.gameState);
+      if (res.gameState.lastAction) setRecentActionPopup(res.gameState.lastAction);
+      audio.playCardSound();
+      if (isMultiplayerMode && currentRoomRef.current?.code) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, res.gameState, {
+          type: 'DRAW_DISCARD_JENGKES',
+          gameType: 'jengkes',
+          playerId: actingPlayerId,
+          takeCount,
+          actorClientId: myPlayerIdRef.current,
+        });
+      }
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleUndoDiscardJengkes = async () => {
+    if (isMultiplayerMode && currentRoomRef.current?.status !== 'playing') return;
+    const currentState = gameStateJengkesRef.current || gameStateJengkes;
+    const actingPlayerId = isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer;
+    const res = undoDiscardDrawJengkes(currentState, actingPlayerId);
+    if (res.success) {
+      gameStateJengkesRef.current = res.gameState;
+      setGameStateJengkes(res.gameState);
+      if (res.gameState.lastAction) setRecentActionPopup(res.gameState.lastAction);
+      audio.closeCardSound();
+      if (isMultiplayerMode && currentRoomRef.current?.code) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, res.gameState, {
+          type: 'UNDO_DISCARD_JENGKES',
+          gameType: 'jengkes',
+          playerId: actingPlayerId,
+          actorClientId: myPlayerIdRef.current,
+        });
+      }
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleMeldJengkes = async (selectedCards) => {
+    if (isMultiplayerMode && currentRoomRef.current?.status !== 'playing') return;
+    const currentState = gameStateJengkesRef.current || gameStateJengkes;
+    const isCurrentBot = isBotPlayer(currentState, currentState?.currentPlayer);
+    const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
+    const res = meldCardsJengkes(currentState, actingPlayerId, selectedCards);
+    if (res.success) {
+      gameStateJengkesRef.current = res.gameState;
+      setGameStateJengkes(res.gameState);
+      if (res.gameState.lastAction) setRecentActionPopup(res.gameState.lastAction);
+      audio.playCardSound();
+      if (res.gameState.gameStatus === 'GAME_OVER') audio.victorySound();
+      if (isMultiplayerMode && currentRoomRef.current?.code) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, res.gameState, {
+          type: 'MELD_JENGKES',
+          gameType: 'jengkes',
+          playerId: actingPlayerId,
+          cards: selectedCards,
+          actorClientId: myPlayerIdRef.current,
+        });
+      }
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleDiscardJengkes = async (card) => {
+    if (isMultiplayerMode && currentRoomRef.current?.status !== 'playing') return;
+    const currentState = gameStateJengkesRef.current || gameStateJengkes;
+    const isCurrentBot = isBotPlayer(currentState, currentState?.currentPlayer);
+    const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
+    const res = discardCardJengkes(currentState, actingPlayerId, card);
+    if (res.success) {
+      gameStateJengkesRef.current = res.gameState;
+      setGameStateJengkes(res.gameState);
+      if (res.gameState.lastAction) setRecentActionPopup(res.gameState.lastAction);
+      audio.closeCardSound();
+      if (res.gameState.gameStatus === 'GAME_OVER') audio.victorySound();
+      if (isMultiplayerMode && currentRoomRef.current?.code) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, res.gameState, {
+          type: 'DISCARD_JENGKES',
+          gameType: 'jengkes',
+          playerId: actingPlayerId,
+          card,
+          actorClientId: myPlayerIdRef.current,
+        });
+      }
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleRestartJengkes = async (configOverrides = {}) => {
+    const safeOverrides =
+      configOverrides && typeof configOverrides === 'object' && !configOverrides.nativeEvent
+        ? configOverrides
+        : {};
+    const previousWinnerId = gameStateJengkes?.winner || null;
+    const carriedSessionScores = getMergedSessionScoresMap('jengkes');
+
+    if (gameMode === 'multiplayer' && currentRoom?.code) {
+      if (currentRoom.host_id !== myPlayerId) {
+        showToast('Hanya Host yang dapat mengocok ulang dan memulai game baru.');
+        return;
+      }
+      const res = await multiplayerAdapter.restartGame(currentRoom.code, myPlayerId, {
+        gameType: 'jengkes',
+        startingPlayerId: previousWinnerId,
+        sessionScores: carriedSessionScores,
+        ...safeOverrides,
+      });
+      if (res.success) {
+        setGameStateJengkes(res.gameState);
+        setIsDealingAnimationActive(true);
+        showToast('Ronde baru Remi Jengkes dimulai!');
+      } else {
+        showToast(res.error || 'Gagal memulai ulang permainan.');
+      }
+    } else if (gameMode === 'single') {
+      const count = gameStateJengkes?.players?.length || 4;
+      const roster = createSinglePlayerRoster(count);
+      const nextState = initJengkes(
+        { playerCount: count, startingPlayerId: previousWinnerId, sessionScores: carriedSessionScores, ...safeOverrides },
+        roster
+      );
+      setGameStateJengkes(nextState);
+      setIsDealingAnimationActive(true);
+      showToast('Ronde baru Remi Jengkes dimulai!');
+    } else {
+      const count = gameStateJengkes?.players?.length || 4;
+      const nextState = initJengkes({
+        playerCount: count,
+        startingPlayerId: previousWinnerId,
+        sessionScores: carriedSessionScores,
+        ...safeOverrides,
+      });
+      setGameStateJengkes(nextState);
+      setIsDealingAnimationActive(true);
+      showToast('Ronde baru Remi Jengkes dimulai!');
+    }
+  };
+
   const handleSetBotTakeover = async (playerId, isTakeover = true) => {
     // 1. If player is reclaiming control (isTakeover === false):
     // IMMEDIATELY CANCEL any pending bot execution so bot doesn't make a move on player's behalf
@@ -2370,6 +2717,12 @@ export default function App() {
       const nextState = setBotTakeoverGame41(base, playerId, isTakeover);
       gameState41Ref.current = nextState;
       setGameState41(nextState);
+      currentPlayers = nextState?.players;
+    } else if (activeType === 'jengkes') {
+      const base = gameStateJengkesRef.current || gameStateJengkes;
+      const nextState = setBotTakeoverJengkes(base, playerId, isTakeover);
+      gameStateJengkesRef.current = nextState;
+      setGameStateJengkes(nextState);
       currentPlayers = nextState?.players;
     } else {
       // Sevens
@@ -2406,6 +2759,8 @@ export default function App() {
         ? gameStateBigtwo?.gameStatus === 'GAME_OVER'
         : activeGameType === 'game41'
         ? gameState41?.gameStatus === 'GAME_OVER' || gameState41?.gameStatus === 'game_over'
+        : activeGameType === 'jengkes'
+        ? gameStateJengkes?.gameStatus === 'GAME_OVER'
         : gameState?.gameStatus === GAME_STATUS.GAME_OVER;
 
     if (isPreGameOverlay || isGameOver) {
@@ -2419,6 +2774,8 @@ export default function App() {
         ? gameStateBigtwo?.currentPlayer
         : activeGameType === 'game41'
         ? gameState41?.currentPlayer
+        : activeGameType === 'jengkes'
+        ? gameStateJengkes?.currentPlayer
         : gameState?.currentPlayer;
 
     const turnStep =
@@ -2426,6 +2783,8 @@ export default function App() {
         ? gameStateBigtwo?.stateVersion || gameStateBigtwo?.history?.length || 0
         : activeGameType === 'game41'
         ? `${gameState41?.turnNumber || 0}_${gameState41?.turnPhase || ''}`
+        : activeGameType === 'jengkes'
+        ? `${gameStateJengkes?.stateVersion || 0}_${gameStateJengkes?.turnPhase || ''}`
         : gameState?.turnNumber || 0;
 
     // Gunakan tanda tangan giliran + jam lokal perangkat ini (mencegah bug selisih jam antar HP/PC yang memicu Bot AFK instan)
@@ -2446,6 +2805,8 @@ export default function App() {
           ? gameStateBigtwo?.players
           : activeGameType === 'game41'
           ? gameState41?.players
+          : activeGameType === 'jengkes'
+          ? gameStateJengkes?.players
           : gameState?.players;
 
       const currentPlayerObj = currentPlayers?.find((p) => p.id === currentId);
@@ -2490,6 +2851,10 @@ export default function App() {
     gameStateBigtwo?.stateVersion,
     gameStateBigtwo?.history?.length,
     gameStateBigtwo?.gameStatus,
+    gameStateJengkes?.currentPlayer,
+    gameStateJengkes?.stateVersion,
+    gameStateJengkes?.turnPhase,
+    gameStateJengkes?.gameStatus,
     myPlayerId,
     isHost,
     isMultiplayerMode,
@@ -2546,6 +2911,8 @@ export default function App() {
         ? gameStateBigtwo?.sessionScores || {}
         : gameKey === 'game41'
         ? gameState41?.sessionScores || {}
+        : gameKey === 'jengkes'
+        ? gameStateJengkes?.sessionScores || {}
         : gameState?.sessionScores || {};
 
     const mergedRaw = multiplayerAdapter.mergeSessionScoreMaps(localMap, engineMap);
@@ -2629,9 +2996,12 @@ export default function App() {
                   (Array.isArray(resolvedWinnerId) && resolvedWinnerId.includes(pId)))))
         );
 
-        // Rumus seragam: Poin = Jumlah pemain - Peringkat (diskualifikasi = 0)
+        // Untuk Remi Jengkes, skor sesi mengakumulasi total poin ronde (Rangkaian - Sisa +/- Pentung).
+        // Untuk game lain, memakai rumus seragam: Poin = Jumlah pemain - Peringkat (diskualifikasi = 0).
         let pointsEarned = 0;
-        if (isDisqualified) {
+        if (gameKey === 'jengkes') {
+          pointsEarned = Number(r.score || 0);
+        } else if (isDisqualified) {
           pointsEarned = 0;
         } else if (r.pointsEarned !== undefined) {
           pointsEarned = Math.max(0, Number(r.pointsEarned || 0));
@@ -2706,6 +3076,8 @@ export default function App() {
       setGameStateBigtwo((prev) => (prev ? { ...prev, sessionScores: {} } : {}));
     } else if (activeGameType === 'game41') {
       setGameState41((prev) => (prev ? { ...prev, sessionScores: {} } : {}));
+    } else if (activeGameType === 'jengkes') {
+      setGameStateJengkes((prev) => (prev ? { ...prev, sessionScores: {} } : {}));
     } else {
       setGameState((prev) => (prev ? { ...prev, sessionScores: {} } : {}));
     }
@@ -2727,6 +3099,8 @@ export default function App() {
       ? (gameStateBigtwo.players || [])
       : activeGameType === 'game41'
       ? (gameState41.players || [])
+      : activeGameType === 'jengkes'
+      ? (gameStateJengkes.players || [])
       : (gameState.players || []);
 
     if (!players.length) return Object.values(mergedScores);
@@ -2762,6 +3136,11 @@ export default function App() {
       return isMultiplayerMode && currentRoom?.code
         ? `Scoreboard • Remi 41 (Sesi Room: ${currentRoom.code})`
         : 'Scoreboard • Remi 41';
+    }
+    if (activeGameType === 'jengkes') {
+      return isMultiplayerMode && currentRoom?.code
+        ? `Scoreboard • Remi Jengkes (Sesi Room: ${currentRoom.code})`
+        : 'Scoreboard • Remi Jengkes';
     }
     return isMultiplayerMode && currentRoom?.code
       ? `Scoreboard • Sevens (Sesi Room: ${currentRoom.code})`
@@ -2830,8 +3209,26 @@ export default function App() {
       if (isMultiplayerMode && currentRoomRef.current?.code && isHostRef.current && !hasMovesPlayed) {
         await multiplayerAdapter.syncGameState(currentRoomRef.current.code, updatedState);
       }
+    } else if (targetGame === 'jengkes') {
+      const latestJk = gameStateJengkesRef.current || gameStateJengkes;
+      const chosenPlayer = latestJk.players?.find((p) => p.id === selectedPlayerId);
+      showToast(`🎯 Giliran Pertama: ${chosenPlayer?.name || 'Pemain'}!`);
+      const hasMovesPlayed = (latestJk.stateVersion || 1) > 1;
+      const updatedState = hasMovesPlayed
+        ? { ...latestJk, firstTurnWheel: null }
+        : {
+            ...latestJk,
+            stateVersion: (latestJk.stateVersion || 1) + 1,
+            currentPlayer: selectedPlayerId,
+            turnStartedAt: Date.now(),
+            firstTurnWheel: null,
+          };
+      gameStateJengkesRef.current = updatedState;
+      setGameStateJengkes(updatedState);
+      if (isMultiplayerMode && currentRoomRef.current?.code && isHostRef.current && !hasMovesPlayed) {
+        await multiplayerAdapter.syncGameState(currentRoomRef.current.code, updatedState);
+      }
     } else {
-      const latestSevens = gameStateRef.current || gameState;
       const chosenPlayer = latestSevens.players?.find((p) => p.id === selectedPlayerId);
       showToast(`🎯 Giliran Pertama: ${chosenPlayer?.name || 'Pemain'}!`);
       const hasMovesPlayed = Boolean(latestSevens.firstMoveMade || (latestSevens.turnNumber || 1) > 1);
@@ -2862,6 +3259,8 @@ export default function App() {
         ? gameStateBigtwo.players
         : activeGameType === 'game41'
         ? gameState41.players
+        : activeGameType === 'jengkes'
+        ? gameStateJengkes.players
         : gameState.players);
     if (!currentList || currentList.length === 0) return;
     const randomIdx = Math.floor(Math.random() * currentList.length);
@@ -3062,6 +3461,37 @@ export default function App() {
       } else {
         setBotThinking(null);
       }
+    } else if (activeGameType === 'jengkes') {
+      if (gameStateJengkes?.gameStatus === 'GAME_OVER') return;
+      const currentId = gameStateJengkes?.currentPlayer;
+      if (isBotPlayer(gameStateJengkes, currentId)) {
+        const botObj = gameStateJengkes?.players?.find((p) => p.id === currentId);
+        setBotThinking(
+          botObj
+            ? {
+                ...botObj,
+                name: botObj.isBotTakeover ? `${botObj.name} (Bot Takeover)` : botObj.name,
+              }
+            : null
+        );
+        botTimerRef.current = setTimeout(() => {
+          botTimerRef.current = null;
+          const freshState = gameStateJengkesRef.current;
+          if (!isBotPlayer(freshState, freshState?.currentPlayer)) {
+            setBotThinking(null);
+            return;
+          }
+          const move = chooseJengkesBotMove(freshState, freshState?.currentPlayer);
+          setBotThinking(null);
+          if (!move) return;
+          if (move.action === 'drawDeck') handleDrawDeckJengkes();
+          else if (move.action === 'drawDiscard') handleDrawDiscardJengkes(move.takeCount || 1);
+          else if (move.action === 'meld') handleMeldJengkes(move.cards);
+          else if (move.action === 'discard') handleDiscardJengkes(move.card);
+        }, 800 + Math.random() * 350);
+      } else {
+        setBotThinking(null);
+      }
     } else {
       // Sevens
       if (gameState?.gameStatus === GAME_STATUS.GAME_OVER) return;
@@ -3119,6 +3549,11 @@ export default function App() {
     gameStateBigtwo?.gameStatus,
     gameStateBigtwo?.stateVersion,
     gameStateBigtwo?.players?.find((p) => p.id === gameStateBigtwo?.currentPlayer)?.isBotTakeover,
+    gameStateJengkes?.currentPlayer,
+    gameStateJengkes?.turnPhase,
+    gameStateJengkes?.gameStatus,
+    gameStateJengkes?.stateVersion,
+    gameStateJengkes?.players?.find((p) => p.id === gameStateJengkes?.currentPlayer)?.isBotTakeover,
     bigTwoWheelPicker?.isOpen,
     isDealingAnimationActive,
     pendingBigTwoWheel,
@@ -3135,6 +3570,8 @@ export default function App() {
       ? gameStateBigtwo?.currentPlayer
       : activeGameType === 'game41'
       ? gameState41?.currentPlayer
+      : activeGameType === 'jengkes'
+      ? gameStateJengkes?.currentPlayer
       : gameState?.currentPlayer
   ));
   const currentTurnPlayerName = currentTurnPlayer?.name || 'Pemain Lain';
@@ -3168,6 +3605,20 @@ export default function App() {
       recordGameEndScore('game41', gameState41.rankings, gameState41.winner, sig);
     }
   }, [activeGameType, gameState41?.gameStatus, gameState41?.matchId]);
+
+  useEffect(() => {
+    if (
+      activeGameType === 'jengkes' &&
+      gameStateJengkes?.gameStatus === 'GAME_OVER' &&
+      gameStateJengkes?.rankings?.length > 0
+    ) {
+      const matchId =
+        gameStateJengkes.matchId ||
+        `jengkes_${currentRoom?.code || gameMode}_${gameStateJengkes.winner || ''}`;
+      const sig = `jengkes_${matchId}`;
+      recordGameEndScore('jengkes', gameStateJengkes.rankings, gameStateJengkes.winner, sig);
+    }
+  }, [activeGameType, gameStateJengkes?.gameStatus, gameStateJengkes?.matchId]);
 
   useEffect(() => {
     if (
@@ -3226,9 +3677,10 @@ export default function App() {
       clearRoomUrlParams();
     };
     const isGameOver =
-      (activeGameType === 'bigtwo' && gameStateBigtwo.gameStatus === 'GAME_OVER') ||
-      (activeGameType === 'game41' && (gameState41.gameStatus === 'game_over' || gameState41.gameStatus === 'GAME_OVER')) ||
-      (activeGameType === 'sevens' && gameState.gameStatus === GAME_STATUS.GAME_OVER);
+      (activeGameType === 'bigtwo' && gameStateBigtwo?.gameStatus === 'GAME_OVER') ||
+      (activeGameType === 'game41' && (gameState41?.gameStatus === 'game_over' || gameState41?.gameStatus === 'GAME_OVER')) ||
+      (activeGameType === 'jengkes' && gameStateJengkes?.gameStatus === 'GAME_OVER') ||
+      (activeGameType === 'sevens' && gameState?.gameStatus === GAME_STATUS.GAME_OVER);
 
     if (isMultiplayerMode && currentRoom) {
       if (isGameOver || confirm('Keluar dari room online dan kembali ke menu pemilihan mode?')) {
@@ -3238,6 +3690,8 @@ export default function App() {
           setGameStateBigtwo(initBigTwo({ playerCount: gameStateBigtwo.players?.length || 4 }));
         } else if (activeGameType === 'game41') {
           setGameState41(initGame41({ playerCount: gameState41.players?.length || 4 }));
+        } else if (activeGameType === 'jengkes') {
+          setGameStateJengkes(initJengkes({ playerCount: gameStateJengkes.players?.length || 4 }));
         } else {
           setGameState(initGame({ playerCount: gameState.players?.length || 4 }));
         }
@@ -3251,6 +3705,9 @@ export default function App() {
       } else if (activeGameType === 'game41') {
         const count = gameState41.players?.length || 2;
         setGameState41(initGame41({ playerCount: count }));
+      } else if (activeGameType === 'jengkes') {
+        const count = gameStateJengkes.players?.length || 4;
+        setGameStateJengkes(initJengkes({ playerCount: count }));
       } else {
         const count = gameState.players?.length || 4;
         setGameState(initGame({ playerCount: count }));
@@ -3369,6 +3826,26 @@ export default function App() {
                   const starterName = state41.players.find((p) => p.id === state41.currentPlayer)?.name || 'Pemain';
                   showToast(`Permainan Kartu 41 dimulai! Giliran pertama: ${starterName}`);
                 }
+              } else if (chosenGame === 'jengkes') {
+                let chosenId = null;
+                if (shouldSpinWheel) {
+                  const randomIdx = Math.floor(Math.random() * roster.length);
+                  chosenId = roster[randomIdx].id;
+                }
+                const stateJk = initJengkes({ playerCount: totalCount, startingPlayerId: chosenId }, roster);
+                setGameStateJengkes(stateJk);
+                if (shouldSpinWheel) {
+                  setPendingBigTwoWheel({
+                    isOpen: true,
+                    players: stateJk.players,
+                    targetPlayerId: stateJk.currentPlayer,
+                    gameType: 'jengkes',
+                  });
+                } else {
+                  setPendingBigTwoWheel(null);
+                  const starterName = stateJk.players.find((p) => p.id === stateJk.currentPlayer)?.name || 'Pemain';
+                  showToast(`Remi Jengkes dimulai! Giliran pertama: ${starterName}`);
+                }
               } else {
                 let chosenId = null;
                 if (shouldSpinWheel) {
@@ -3437,6 +3914,26 @@ export default function App() {
                   setPendingBigTwoWheel(null);
                   const starterName = state41.players.find((p) => p.id === state41.currentPlayer)?.name || 'Pemain';
                   showToast(`Permainan Kartu 41 dimulai! Giliran pertama: ${starterName}`);
+                }
+              } else if (chosenGame === 'jengkes') {
+                let chosenId = null;
+                if (shouldSpinWheel) {
+                  const tempPlayers = Array.from({ length: count }, (_, i) => ({ id: `player_${i + 1}` }));
+                  chosenId = tempPlayers[Math.floor(Math.random() * count)].id;
+                }
+                const stateJk = initJengkes({ playerCount: count, startingPlayerId: chosenId });
+                setGameStateJengkes(stateJk);
+                if (shouldSpinWheel) {
+                  setPendingBigTwoWheel({
+                    isOpen: true,
+                    players: stateJk.players,
+                    targetPlayerId: stateJk.currentPlayer,
+                    gameType: 'jengkes',
+                  });
+                } else {
+                  setPendingBigTwoWheel(null);
+                  const starterName = stateJk.players.find((p) => p.id === stateJk.currentPlayer)?.name || 'Pemain';
+                  showToast(`Remi Jengkes dimulai! Giliran pertama: ${starterName}`);
                 }
               } else {
                 let chosenId = null;
@@ -3521,9 +4018,10 @@ export default function App() {
     isMultiplayerMode && (!currentRoom || !isParticipant || currentRoom.status === 'lobby');
 
   const isGameOver =
-    (activeGameType === 'bigtwo' && (gameStateBigtwo.gameStatus === 'GAME_OVER' || gameStateBigtwo.status === 'finished')) ||
-    (activeGameType === 'game41' && (gameState41.gameStatus === 'game_over' || gameState41.gameStatus === 'GAME_OVER')) ||
-    (activeGameType === 'sevens' && (gameState.gameStatus === GAME_STATUS.GAME_OVER || gameState.gameStatus === 'GAME_OVER'));
+    (activeGameType === 'bigtwo' && (gameStateBigtwo?.gameStatus === 'GAME_OVER' || gameStateBigtwo?.status === 'finished')) ||
+    (activeGameType === 'game41' && (gameState41?.gameStatus === 'game_over' || gameState41?.gameStatus === 'GAME_OVER')) ||
+    (activeGameType === 'jengkes' && gameStateJengkes?.gameStatus === 'GAME_OVER') ||
+    (activeGameType === 'sevens' && (gameState?.gameStatus === GAME_STATUS.GAME_OVER || gameState?.gameStatus === 'GAME_OVER'));
 
   const isAnyModalOpen =
     isGameOver ||
@@ -3532,6 +4030,7 @@ export default function App() {
     showRulesModal ||
     showRules41Modal ||
     showRulesBigtwoModal ||
+    showRulesJengkesModal ||
     showHistoryModal ||
     Boolean(bigTwoWheelPicker?.isOpen) ||
     showMultiplayerLobby ||
@@ -3583,8 +4082,8 @@ export default function App() {
             title="Kembali ke Menu Utama / Ganti Game"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px', color: 'inherit' }}
           >
-            <span>{activeGameType === 'bigtwo' ? '💎' : activeGameType === 'game41' ? '🃏' : '♠'}</span>
-            <span>{activeGameType === 'bigtwo' ? 'BIG TWO' : activeGameType === 'game41' ? 'REMI 41' : 'SEVENS'}</span>
+            <span>{activeGameType === 'bigtwo' ? '💎' : activeGameType === 'game41' ? '🃏' : activeGameType === 'jengkes' ? '🃏' : '♠'}</span>
+            <span>{activeGameType === 'bigtwo' ? 'BIG TWO' : activeGameType === 'game41' ? 'REMI 41' : activeGameType === 'jengkes' ? 'REMI JENGKES' : 'SEVENS'}</span>
           </button>
 
           <span className="brand-tag desktop-only">
@@ -3592,6 +4091,8 @@ export default function App() {
               ? `Capsa Banting • ${gameStateBigtwo?.players?.length || 4} Pemain${(gameStateBigtwo?.deckMode === 'double' || gameStateBigtwo?.config?.deckMode === 'double') ? ' (Double Deck • 104 Kartu)' : ((gameStateBigtwo?.players?.length || 4) > 4 ? ' (Single Deck • 52 Kartu)' : '')}`
               : activeGameType === 'game41'
               ? `Kartu 41 • ${gameState41?.players?.length || 4} Pemain`
+              : activeGameType === 'jengkes'
+              ? `Remi Jengkes • ${gameStateJengkes?.players?.length || 4} Pemain (${gameStateJengkes?.deckCount >= 2 ? 'Double Deck • 104 Kartu' : 'Single Deck • 52 Kartu'})`
               : `Tujuh Sekop • ${gameState?.players?.length || 4} Pemain`}
           </span>
 
@@ -3768,6 +4269,7 @@ export default function App() {
             onClick={() => {
               if (activeGameType === 'bigtwo') setShowRulesBigtwoModal(true);
               else if (activeGameType === 'game41') setShowRules41Modal(true);
+              else if (activeGameType === 'jengkes') setShowRulesJengkesModal(true);
               else setShowRulesModal(true);
             }}
             title="Buku Aturan Permainan"
@@ -3900,6 +4402,7 @@ export default function App() {
               onClick={() => {
                 if (activeGameType === 'bigtwo') handleRestartBigTwo();
                 else if (activeGameType === 'game41') handleRestart41();
+                else if (activeGameType === 'jengkes') handleRestartJengkes();
                 else handleRestart();
               }}
               title="Kocok ulang dan mulai game baru"
@@ -3951,7 +4454,18 @@ export default function App() {
 
       {/* Main Game Table Container */}
       <main className="game-layout">
-        <ErrorBoundary>
+        <ErrorBoundary
+          name="game-table"
+          resetKey={`${activeGameType}_${
+            activeGameType === 'bigtwo'
+              ? `${gameStateBigtwo?.matchId || ''}_${gameStateBigtwo?.stateVersion || 0}`
+              : activeGameType === 'game41'
+              ? `${gameState41?.matchId || ''}_${gameState41?.stateVersion || 0}`
+              : activeGameType === 'jengkes'
+              ? `${gameStateJengkes?.matchId || ''}_${gameStateJengkes?.stateVersion || 0}`
+              : `${gameState?.matchId || ''}_${gameState?.stateVersion || 0}`
+          }`}
+        >
         {/* Dealing & Shuffling Casino Animation Overlay */}
         <ShuffleDealingAnimation
           isActive={isDealingAnimationActive}
@@ -3998,6 +4512,22 @@ export default function App() {
             myPlayerId={isMultiplayerMode ? myPlayerId : isSingleMode ? SINGLE_HUMAN_ID : gameState41.currentPlayer}
             isMultiplayer={isMultiplayerMode}
             onOpenRules={() => setShowRules41Modal(true)}
+            onReclaimControl={(playerId) => handleSetBotTakeover(playerId, false)}
+            turnDuration={turnElapsed}
+            speakingPlayers={speakingPlayers}
+          />
+        ) : activeGameType === 'jengkes' ? (
+          <TableJengkes
+            gameState={gameStateJengkes}
+            myPlayerId={isMultiplayerMode ? myPlayerId : isSingleMode ? SINGLE_HUMAN_ID : gameStateJengkes?.currentPlayer}
+            isMyTurn={isMyTurnJengkes}
+            onDrawDeck={handleDrawDeckJengkes}
+            onDrawDiscard={handleDrawDiscardJengkes}
+            onUndoDiscardDraw={handleUndoDiscardJengkes}
+            onMeldCards={handleMeldJengkes}
+            onDiscardCard={handleDiscardJengkes}
+            isMultiplayer={isMultiplayerMode}
+            onOpenRules={() => setShowRulesJengkesModal(true)}
             onReclaimControl={(playerId) => handleSetBotTakeover(playerId, false)}
             turnDuration={turnElapsed}
             speakingPlayers={speakingPlayers}
@@ -4241,7 +4771,7 @@ export default function App() {
         onCopyRoomCode={handleCopyTopBarCode}
         onShareRoomLink={handleShareTopBarLink}
         copiedRoomCode={copiedRoomCode}
-        gameState={activeGameType === 'bigtwo' ? gameStateBigtwo : activeGameType === 'game41' ? gameState41 : gameState}
+        gameState={activeGameType === 'bigtwo' ? gameStateBigtwo : activeGameType === 'game41' ? gameState41 : activeGameType === 'jengkes' ? gameStateJengkes : gameState}
         showOpponents={showOpponents}
         onToggleShowOpponents={handleToggleShowOpponents}
         boardLayout={boardLayout}
@@ -4249,6 +4779,7 @@ export default function App() {
         onOpenRules={() => {
           if (activeGameType === 'bigtwo') setShowRulesBigtwoModal(true);
           else if (activeGameType === 'game41') setShowRules41Modal(true);
+          else if (activeGameType === 'jengkes') setShowRulesJengkesModal(true);
           else setShowRulesModal(true);
         }}
         onOpenConfig={() => setShowConfigModal(true)}
@@ -4270,6 +4801,7 @@ export default function App() {
         onRestart={() => {
           if (activeGameType === 'bigtwo') handleRestartBigTwo();
           else if (activeGameType === 'game41') handleRestart41();
+          else if (activeGameType === 'jengkes') handleRestartJengkes();
           else handleRestart();
         }}
         isGameOver={isGameOver}
@@ -4383,6 +4915,27 @@ export default function App() {
         />
       )}
 
+      {/* Remi Jengkes Game Over Modal */}
+      {activeGameType === 'jengkes' &&
+        (gameStateJengkes?.gameStatus === 'GAME_OVER' ||
+          Boolean(gameStateJengkes?.winner && gameStateJengkes?.rankings?.length > 0)) && (
+        <ErrorBoundary name="jengkes-gameover" resetKey={gameStateJengkes?.matchId || ''} silent>
+        <GameOverJengkesModal
+          gameState={gameStateJengkes}
+          onRestart={handleRestartJengkes}
+          onBackToMenu={handleBackToModeSelect}
+          onOpenScoreboard={() => setShowScoreboardModal(true)}
+          isMultiplayer={isMultiplayerMode}
+          isHost={isHost}
+          myPlayerId={myPlayerId}
+          myPlayerName={
+            (currentRoom?.players || []).find((p) => p.id === myPlayerId)?.name ||
+            getLocalPlayerName()
+          }
+        />
+        </ErrorBoundary>
+      )}
+
       {/* Cumulative Scoreboard Modal (Khusus Sesi Meja Saat Bermain) */}
       <ScoreboardModal
         isOpen={showScoreboardModal}
@@ -4412,6 +4965,12 @@ export default function App() {
           onClose={() => setShowRulesBigtwoModal(false)}
         />
       )}
+      {showRulesJengkesModal && (
+        <RulesGuideJengkesModal
+          isOpen={showRulesJengkesModal}
+          onClose={() => setShowRulesJengkesModal(false)}
+        />
+      )}
 
       {/* First Turn Picker Wheel Modal (Universal for Big Two, Game 41, Sevens > 4 Players) */}
       {bigTwoWheelPicker?.isOpen && (
@@ -4423,7 +4982,9 @@ export default function App() {
               ? gameStateBigtwo.players
               : activeGameType === 'game41'
               ? gameState41.players
-              : gameState.players)
+              : activeGameType === 'jengkes'
+              ? gameStateJengkes.players
+              : gameState.players) || []
           }
           targetPlayerId={bigTwoWheelPicker.targetPlayerId}
           onComplete={handleBigTwoWheelComplete}

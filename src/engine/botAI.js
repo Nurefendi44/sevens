@@ -16,13 +16,15 @@ import {
   getCardRank,
 } from '../games/bigtwo/engine/handEvaluator.js';
 
+export { chooseJengkesBotMove } from '../games/jengkes/engine/jengkesBotAI.js';
+
 // ---------------------------------------------------------------------------
 // ROSTER
 // ---------------------------------------------------------------------------
 export const SINGLE_HUMAN_ID = 'player_1';
 
-const SEATS = ['bottom', 'left', 'top', 'right', 'seat_5', 'seat_6'];
-const BOT_NAMES = ['Bot Raka', 'Bot Sinta', 'Bot Dimas', 'Bot Maya', 'Bot Joko'];
+const SEATS = ['bottom', 'left', 'top', 'right', 'seat_5', 'seat_6', 'seat_7'];
+const BOT_NAMES = ['Bot Raka', 'Bot Sinta', 'Bot Dimas', 'Bot Maya', 'Bot Joko', 'Bot Budi'];
 const BOT_AVATARS = ['🤖', '👾', '🦾', '🎯', '🧠'];
 
 /**

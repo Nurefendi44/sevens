@@ -38,6 +38,18 @@
   color: var(--card-text-black);
 }
 
+.playing-card.suit-joker {
+  background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 55%, #f5d0fe 100%);
+  color: #7e22ce;
+  border: 2px solid #d97706;
+  box-shadow: 0 4px 14px rgba(168, 85, 247, 0.35);
+}
+
+.playing-card.suit-joker .card-rank {
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+}
+
 /* Card Corners */
 .card-corner {
   display: flex;

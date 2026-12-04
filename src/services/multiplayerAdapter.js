@@ -9,11 +9,12 @@ import { initGame } from '../engine/gameEngine.js';
 import { GAME_STATUS } from '../engine/constants.js';
 import { initGame41 } from '../games/game41/engine/engine41.js';
 import { initBigTwo } from '../games/bigtwo/engine/bigtwoEngine.js';
+import { initJengkes } from '../games/jengkes/engine/jengkesEngine.js';
 import { cachePlayerAvatar, getCachedPlayerAvatar } from './leaderboardService.js';
 export { shouldApplyIncomingGameState } from '../utils/gameStateSync.js';
 
-export const AVATARS = ['👤', '🦊', '🐼', '🦁', '🐯', '🐨'];
-export const SEAT_POSITIONS = ['bottom', 'left', 'top', 'right', 'top_left', 'top_right'];
+export const AVATARS = ['👤', '🦊', '🐼', '🦁', '🐯', '🐨', '🎯'];
+export const SEAT_POSITIONS = ['bottom', 'left', 'top', 'right', 'top_left', 'top_right', 'top_center'];
 
 // Matchmaking: minimum humans/bots needed before an auto-start countdown begins (max is 6)
 export const MATCHMAKING_MIN_PLAYERS = 4;
@@ -31,6 +32,7 @@ export function getGameTypeFromRoomCode(code) {
   const upper = code.trim().toUpperCase();
   if (upper.startsWith('B2-') || upper.startsWith('B2_') || upper.startsWith('BT-') || (upper.startsWith('B2') && upper.length >= 6)) return 'bigtwo';
   if (upper.startsWith('R41-') || upper.startsWith('R41_') || upper.startsWith('41-') || (upper.startsWith('R41') && upper.length >= 7)) return 'game41';
+  if (upper.startsWith('JK-') || upper.startsWith('JK_') || (upper.startsWith('JK') && upper.length >= 6)) return 'jengkes';
   if (upper.startsWith('SV-') || upper.startsWith('SV_') || upper.startsWith('7K-') || (upper.startsWith('SV') && upper.length >= 6)) return 'sevens';
   return null;
 }
@@ -46,12 +48,12 @@ export function extractCleanRoomCode(rawText) {
   const urlParamMatch = text.match(/[?&]room=([A-Za-z0-9_-]{3,12})/i);
   if (urlParamMatch) return urlParamMatch[1].toUpperCase();
 
-  // 2. Explicit game prefix pattern with hyphen (B2-XXXX, R41-XXXX, SV-XXXX)
-  const prefixMatch = text.match(/\b(B2-[A-Za-z0-9]{2,8}|R41-[A-Za-z0-9]{2,8}|SV-[A-Za-z0-9]{2,8})\b/i);
+  // 2. Explicit game prefix pattern with hyphen (B2-XXXX, R41-XXXX, JK-XXXX, SV-XXXX)
+  const prefixMatch = text.match(/\b(B2-[A-Za-z0-9]{2,8}|R41-[A-Za-z0-9]{2,8}|JK-[A-Za-z0-9]{2,8}|SV-[A-Za-z0-9]{2,8})\b/i);
   if (prefixMatch) return prefixMatch[1].toUpperCase();
 
   // 3. Explicit game prefix pattern without hyphen (B2XXXX -> B2-XXXX)
-  const noHyphenMatch = text.match(/\b(B2[A-Za-z0-9]{4}|SV[A-Za-z0-9]{4})\b/i);
+  const noHyphenMatch = text.match(/\b(B2[A-Za-z0-9]{4}|JK[A-Za-z0-9]{4}|SV[A-Za-z0-9]{4})\b/i);
   if (noHyphenMatch) {
     const val = noHyphenMatch[1].toUpperCase();
     return `${val.slice(0, 2)}-${val.slice(2)}`;
@@ -89,6 +91,7 @@ export function generateRoomCode(gameType = 'sevens') {
   const normalizedGame = (gameType || 'sevens').toLowerCase();
   if (normalizedGame === 'bigtwo') return `B2-${rand}`;
   if (normalizedGame === 'game41') return `R41-${rand}`;
+  if (normalizedGame === 'jengkes') return `JK-${rand}`;
   return `SV-${rand}`;
 }
 
@@ -222,6 +225,21 @@ export function getRelativeSeats(players = [], viewerPlayerId) {
       top: top1,
       topPlayers: [top1, top2],
       right: players[(safeIdx + 4) % count] || null,
+    };
+  }
+
+  // 7 Players: Left (1), Top (4), Right (1)
+  if (count >= 7) {
+    const top1 = players[(safeIdx + 2) % count];
+    const top2 = players[(safeIdx + 3) % count];
+    const top3 = players[(safeIdx + 4) % count];
+    const top4 = players[(safeIdx + 5) % count];
+    return {
+      bottom: players[safeIdx],
+      left: players[(safeIdx + 1) % count] || null,
+      top: top2,
+      topPlayers: [top1, top2, top3, top4],
+      right: players[(safeIdx + 6) % count] || null,
     };
   }
 
@@ -566,9 +584,10 @@ export const multiplayerAdapter = {
     const name = hostName.trim() || 'Host';
     const code = generateRoomCode(gameType);
     const playerId = getLocalPlayerId();
-    const targetMax = [2, 3, 4, 5, 6].includes(Number(maxPlayers)) ? Number(maxPlayers) : 4;
+    const allowedCounts = gameType === 'jengkes' ? [2, 3, 4, 5, 6, 7] : [2, 3, 4, 5, 6];
+    const targetMax = allowedCounts.includes(Number(maxPlayers)) ? Number(maxPlayers) : 4;
     const effectiveDeckMode = targetMax > 4
-      ? (options?.deckMode || (gameType === 'bigtwo' ? 'double' : 'single'))
+      ? (options?.deckMode || (gameType === 'bigtwo' || gameType === 'jengkes' ? 'double' : 'single'))
       : 'single';
 
     const hostPlayer = {
@@ -1251,6 +1270,12 @@ export const multiplayerAdapter = {
         formattedPlayers
       );
       gameState.sessionScores = carriedSessionScores;
+    } else if (determinedGameType === 'jengkes') {
+      gameState = initJengkes(
+        { ...safeOverrides, playerCount: actualPlayerCount, sessionScores: carriedSessionScores },
+        formattedPlayers
+      );
+      gameState.sessionScores = carriedSessionScores;
     } else {
       gameState = initGame(
         { ...safeOverrides, playerCount: actualPlayerCount, sessionScores: carriedSessionScores },
@@ -1540,6 +1565,18 @@ export const multiplayerAdapter = {
       nextGameState = initGame41(
         {
           ...safeOverrides,
+          firstPlayerId: prevWinnerId,
+          playerCount: actualPlayerCount,
+          sessionScores: carriedSessionScores,
+        },
+        formattedPlayers
+      );
+      nextGameState.sessionScores = carriedSessionScores;
+    } else if (determinedGameType === 'jengkes') {
+      nextGameState = initJengkes(
+        {
+          ...safeOverrides,
+          startingPlayerId: prevWinnerId,
           firstPlayerId: prevWinnerId,
           playerCount: actualPlayerCount,
           sessionScores: carriedSessionScores,

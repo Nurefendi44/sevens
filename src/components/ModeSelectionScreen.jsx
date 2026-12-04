@@ -58,6 +58,7 @@ const BOT_PREVIEWS = [
   { name: 'Bot Dimas', avatar: '🦾', style: 'Solid & Konsisten' },
   { name: 'Bot Maya', avatar: '🎯', style: 'Presisi Tinggi' },
   { name: 'Bot Joko', avatar: '🧠', style: 'Ahli Kalkulasi' },
+  { name: 'Bot Budi', avatar: '🦊', style: 'Spesialis Jengkes' },
 ];
 
 const GAME_CATALOG = [
@@ -115,13 +116,32 @@ const GAME_CATALOG = [
       { rank: '2', suit: '♠', color: 'gold-highlight' },
     ],
   },
+  {
+    id: 'jengkes',
+    title: 'Remi Jengkes',
+    subtitle: 'REMI JENGKES & PENTUNG',
+    modeTag: '🃏 MAKS 7 PEMAIN',
+    theme: 'emerald',
+    playersLabel: '2 - 7 Pemain',
+    cornerSuit: '🃏',
+    description:
+      'Rangkai 3 kasta terpisah (Angka, Court, As) plus Joker Wildcard! Waspadai aturan buangan 2k dan jebakan Pentung 10x lipat!',
+    tags: ['3 Kasta Terpisah', 'Joker Wildcard', 'Pentung 10x'],
+    ctaText: 'MULAI REMI JENGKES',
+    fannedCards: [
+      { rank: '4', suit: '♠', color: 'dark' },
+      { rank: 'JKR', suit: '🃏', color: 'gold-highlight' },
+      { rank: '6', suit: '♠', color: 'dark' },
+    ],
+  },
 ];
 
 const MINI_LEADERBOARD_TABS = [
   { id: 'all', label: 'Global', icon: '👑' },
   { id: 'sevens', label: '7 Sekop', icon: '♠️' },
-  { id: 'bigtwo', label: 'Big Two', icon: '🃏' },
+  { id: 'bigtwo', label: 'Big Two', icon: '🔥' },
   { id: 'game41', label: 'Remi 41', icon: '🎯' },
+  { id: 'jengkes', label: 'Jengkes', icon: '🃏' },
 ];
 
 export default function ModeSelectionScreen({
@@ -615,6 +635,24 @@ export default function ModeSelectionScreen({
           </span>
         );
       }
+    }
+
+    if (activeGame === 'jengkes') {
+      return (
+        <span>
+          {count >= 5 ? (
+            <>
+              Otomatis <strong>Double Deck (104 Kartu • Joker Acak)</strong> • {count} Pemain masing-masing{' '}
+              <strong>7 kartu</strong>. Awas Pentung 10x!
+            </>
+          ) : (
+            <>
+              <strong>Single Deck (52 Kartu • Joker Acak)</strong> • {count} Pemain masing-masing{' '}
+              <strong>7 kartu</strong>. Awas Pentung 10x!
+            </>
+          )}
+        </span>
+      );
     }
 
     return (
@@ -1673,7 +1711,7 @@ export default function ModeSelectionScreen({
                     </div>
 
                     <div className="player-count-buttons">
-                      {[1, 2, 3, 4, 5].map((count) => (
+                      {(activeGame === 'jengkes' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((count) => (
                         <button
                           key={count}
                           type="button"
@@ -1892,7 +1930,7 @@ export default function ModeSelectionScreen({
                     </div>
 
                     <div className="player-count-buttons">
-                      {[2, 3, 4, 5, 6].map((count) => (
+                      {(activeGame === 'jengkes' ? [2, 3, 4, 5, 6, 7] : [2, 3, 4, 5, 6]).map((count) => (
                         <button
                           key={count}
                           type="button"
