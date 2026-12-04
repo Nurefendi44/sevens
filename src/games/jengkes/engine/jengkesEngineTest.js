@@ -229,6 +229,58 @@ assert.equal(p1Rank.meldScore, 15, '4♥ 5♥ 6♥ = 15 pts');
 assert.equal(p1Rank.handPenalty, 5, 'Only 2♣ = 5 pts penalty');
 assert.equal(p1Rank.score, 10, '15 - 5 = 10 pts');
 
+// 9. Selective discard take: take [10♠, 8♥, 7♥], meld ONLY 8♠ 9♠ 10♠ (Scenario A: valid 3 cards, 8♥/7♥ unused & discardable!)
+let gScenarioA = initJengkes({ playerCount: 4 });
+gScenarioA.jokerIndicatorCard = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' };
+gScenarioA.melds.player_1 = [];
+gScenarioA.hands.player_1 = [c(8, 'spades'), c(9, 'spades'), c(2, 'clubs')];
+gScenarioA.hands.player_1.forEach((x) => { x.isJoker = false; });
+gScenarioA.discardPile = [
+  { card: c(10, 'spades'), discardedByPlayerId: 'player_2', turnNumber: 1 },
+  { card: c(8, 'hearts'), discardedByPlayerId: 'player_3', turnNumber: 2 },
+  { card: c(7, 'hearts'), discardedByPlayerId: 'player_4', turnNumber: 3 },
+];
+gScenarioA.discardPile.forEach((e) => { e.card.isJoker = false; });
+const drawA = drawFromDiscardJengkes(gScenarioA, 'player_1', 3);
+assert.equal(drawA.success, true, 'Scenario A draw must be allowed even without 6♥/9♥');
+const meldA = meldCardsJengkes(drawA.gameState, 'player_1', [c(8, 'spades'), c(9, 'spades'), c(10, 'spades')]);
+assert.equal(meldA.success, true);
+const discA = discardCardJengkes(meldA.gameState, 'player_1', c(8, 'hearts'));
+assert.equal(discA.success, true, 'Scenario A: unused 8♥ from connected group can be discarded when only 10♠ was melded');
+
+// Scenario B1: draw rejected if only 3-card ♥ (6♥ 7♥ 8♥) is possible and no 10♠ meld
+let gScenarioB1 = initJengkes({ playerCount: 4 });
+gScenarioB1.jokerIndicatorCard = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' };
+gScenarioB1.melds.player_1 = [];
+gScenarioB1.hands.player_1 = [c(6, 'hearts'), c(2, 'clubs')];
+gScenarioB1.hands.player_1.forEach((x) => { x.isJoker = false; });
+gScenarioB1.discardPile = [
+  { card: c(10, 'spades'), discardedByPlayerId: 'player_2', turnNumber: 1 },
+  { card: c(8, 'hearts'), discardedByPlayerId: 'player_3', turnNumber: 2 },
+  { card: c(7, 'hearts'), discardedByPlayerId: 'player_4', turnNumber: 3 },
+];
+gScenarioB1.discardPile.forEach((e) => { e.card.isJoker = false; });
+const drawB1 = drawFromDiscardJengkes(gScenarioB1, 'player_1', 3);
+assert.equal(drawB1.success, false, 'Scenario B1 draw must be rejected if neither 10♠ nor 4-card ♥ group can be formed');
+
+// Scenario B2: with [5♥, 6♥, 2♣], melding only 5♥ 6♥ 7♥ triggers [7♥, 8♥] 4-card requirement so discarding 2♣ fails!
+let gScenarioB2 = initJengkes({ playerCount: 4 });
+gScenarioB2.jokerIndicatorCard = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' };
+gScenarioB2.melds.player_1 = [];
+gScenarioB2.hands.player_1 = [c(5, 'hearts'), c(6, 'hearts'), c(2, 'clubs')];
+gScenarioB2.hands.player_1.forEach((x) => { x.isJoker = false; });
+gScenarioB2.discardPile = [
+  { card: c(10, 'spades'), discardedByPlayerId: 'player_2', turnNumber: 1 },
+  { card: c(8, 'hearts'), discardedByPlayerId: 'player_3', turnNumber: 2 },
+  { card: c(7, 'hearts'), discardedByPlayerId: 'player_4', turnNumber: 3 },
+];
+gScenarioB2.discardPile.forEach((e) => { e.card.isJoker = false; });
+const drawB2 = drawFromDiscardJengkes(gScenarioB2, 'player_1', 3);
+assert.equal(drawB2.success, true);
+const shortMeldB2 = meldCardsJengkes(drawB2.gameState, 'player_1', [c(5, 'hearts'), c(6, 'hearts'), c(7, 'hearts')]);
+assert.equal(shortMeldB2.success, true);
+assert.equal(discardCardJengkes(shortMeldB2.gameState, 'player_1', c(2, 'clubs')).success, false, 'Using 7♥ from [7♥, 8♥] must require 8♥ and 4-card meld');
+
 console.log('✓ ALL REMI JENGKES ENGINE TESTS PASSED!');
 
 // 6. Simulate full 7-player bot match to completion

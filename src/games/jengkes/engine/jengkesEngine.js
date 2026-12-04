@@ -346,8 +346,11 @@ export function buildPendingDiscardRule(takenEntries = [], deckCount = 1, jokerI
 
 /**
  * Checks whether pendingDiscardRule constraints are satisfied by melds created this turn:
- *  - At least 1 card from takenCardIds must be melded (remaining non-group cards may be kept or discarded)
- *  - Every connected group in requiredMinimumMelds (k >= 2) must be fully melded with total length >= 2*k
+ *  - At least 1 card from takenCardIds must be melded (remaining unused cards may be kept or discarded)
+ *  - For each connected group in requiredMinimumMelds (k >= 2):
+ *      - If 0 cards from that group were melded this turn, the group is NOT required.
+ *      - If >= 1 card from that group was melded, ALL cards in that group must be melded
+ *        with total length >= requiredLength (2*k).
  */
 export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
   if (!pendingRule || !pendingRule.takenCardIds || pendingRule.takenCardIds.length === 0) {
@@ -363,9 +366,15 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
 
   const meldedTakenCount = pendingRule.takenCardIds.filter((id) => meldedCardIds.has(id)).length;
   const unsatisfiedGroupCardIds = new Set();
+  let firstGroupError = null;
 
   for (const req of pendingRule.requiredMinimumMelds || []) {
     const groupSet = new Set(req.groupCardIds);
+    const usedInGroup = req.groupCardIds.filter((id) => meldedCardIds.has(id));
+    if (usedInGroup.length === 0) {
+      // Player did not meld any card from this connected group -> expansion penalty does not apply
+      continue;
+    }
     const missingInGroup = req.groupCardIds.filter((id) => !meldedCardIds.has(id));
     let totalLen = 0;
     for (const meld of meldedThisTurn) {
@@ -375,6 +384,9 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
     }
     if (missingInGroup.length > 0 || totalLen < req.requiredLength) {
       missingInGroup.forEach((id) => unsatisfiedGroupCardIds.add(id));
+      if (!firstGroupError) {
+        firstGroupError = `Hukuman rangkaian beruntun: ${req.groupCards.length} kartu serangkaian dari buangan wajib turun semua dengan total minimal ${req.requiredLength} kartu (baru ${totalLen} kartu)!`;
+      }
     }
   }
 
@@ -386,22 +398,12 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
     };
   }
 
-  for (const req of pendingRule.requiredMinimumMelds || []) {
-    const groupSet = new Set(req.groupCardIds);
-    const missingInGroup = req.groupCardIds.filter((id) => !meldedCardIds.has(id));
-    let totalLen = 0;
-    for (const meld of meldedThisTurn) {
-      if ((meld.cards || []).some((c) => groupSet.has(c.id))) {
-        totalLen += meld.cards.length;
-      }
-    }
-    if (missingInGroup.length > 0 || totalLen < req.requiredLength) {
-      return {
-        satisfied: false,
-        reason: `Hukuman rangkaian beruntun: ${req.groupCards.length} kartu serangkaian dari buangan wajib turun semua dengan total minimal ${req.requiredLength} kartu (baru ${totalLen} kartu)!`,
-        unsatisfiedGroupCardIds: [...unsatisfiedGroupCardIds],
-      };
-    }
+  if (firstGroupError) {
+    return {
+      satisfied: false,
+      reason: firstGroupError,
+      unsatisfiedGroupCardIds: [...unsatisfiedGroupCardIds],
+    };
   }
 
   return { satisfied: true, unsatisfiedGroupCardIds: [] };
@@ -506,22 +508,27 @@ function canCoverTargetsWithMelds(hand, targetIds, minTotalLength, deckCount, jo
 }
 
 /**
- * Pre-validates whether a player's combined hand after drawing from discard
- * can mathematically satisfy all pendingDiscardRule constraints.
+ * Pre-validates whether at least ONE legal meld scenario exists in `combinedHand`:
+ *  - Either melding a standalone card from `takenCardIds` (>= 3 cards),
+ *  - OR melding an entire connected group in `requiredMinimumMelds` (>= 2*k cards).
  */
 export function canSatisfyDiscardDraw(combinedHand, pendingRule, deckCount = 1, jokerIndicatorCard = null) {
   if (!pendingRule || !pendingRule.takenCardIds?.length) return true;
-  for (const req of pendingRule.requiredMinimumMelds || []) {
-    if (!canCoverTargetsWithMelds(combinedHand, req.groupCardIds, req.requiredLength, deckCount, jokerIndicatorCard)) {
-      return false;
+  const groups = pendingRule.requiredMinimumMelds || [];
+
+  for (const id of pendingRule.takenCardIds) {
+    const owningGroup = groups.find((req) => req.groupCardIds.includes(id));
+    if (owningGroup) {
+      if (canCoverTargetsWithMelds(combinedHand, owningGroup.groupCardIds, owningGroup.requiredLength, deckCount, jokerIndicatorCard)) {
+        return true;
+      }
+    } else {
+      if (canCoverTargetsWithMelds(combinedHand, [id], 3, deckCount, jokerIndicatorCard)) {
+        return true;
+      }
     }
   }
-  if ((pendingRule.requiredMinimumMelds || []).length === 0) {
-    return pendingRule.takenCardIds.some((id) =>
-      canCoverTargetsWithMelds(combinedHand, [id], 3, deckCount, jokerIndicatorCard)
-    );
-  }
-  return true;
+  return false;
 }
 
 /**
