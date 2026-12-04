@@ -1175,9 +1175,19 @@ export const multiplayerAdapter = {
           const gamesOld = Number(existing.games || 0);
           const winsOld = Number(existing.wins || 0);
           const scoreOld = Number(existing.score || 0);
-          const bestGames = Math.max(gamesNew, gamesOld);
-          const bestWins = Math.max(winsNew, winsOld);
-          const bestScore = Math.max(scoreNew, scoreOld);
+
+          let bestGames = gamesOld;
+          let bestWins = winsOld;
+          let bestScore = scoreOld;
+
+          if (gamesNew > gamesOld) {
+            bestGames = gamesNew;
+            bestWins = winsNew;
+            bestScore = scoreNew;
+          } else if (gamesNew === gamesOld) {
+            bestWins = Math.max(winsNew, winsOld);
+            bestScore = scoreNew !== 0 || scoreOld === 0 ? scoreNew : scoreOld;
+          }
 
           merged[existingKey] = {
             ...existing,
