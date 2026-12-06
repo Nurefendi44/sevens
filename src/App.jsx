@@ -3969,6 +3969,7 @@ export default function App() {
           onOpenRules={(game) => {
             if (game === 'bigtwo') setShowRulesBigtwoModal(true);
             else if (game === 'game41') setShowRules41Modal(true);
+            else if (game === 'jengkes') setShowRulesJengkesModal(true);
             else setShowRulesModal(true);
           }}
           onOpenScoreboard={(category = 'all') => {
@@ -4003,6 +4004,7 @@ export default function App() {
         {showRulesModal && <RulesGuideModal onClose={() => setShowRulesModal(false)} />}
         {showRules41Modal && <RulesGuide41Modal onClose={() => setShowRules41Modal(false)} />}
         {showRulesBigtwoModal && <RulesGuideBigTwoModal isOpen={showRulesBigtwoModal} onClose={() => setShowRulesBigtwoModal(false)} />}
+        {showRulesJengkesModal && <RulesGuideJengkesModal isOpen={showRulesJengkesModal} onClose={() => setShowRulesJengkesModal(false)} />}
       </div>
     );
   }
