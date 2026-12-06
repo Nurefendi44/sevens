@@ -2787,12 +2787,33 @@ export default function App() {
         ? `${gameStateJengkes?.stateVersion || 0}_${gameStateJengkes?.turnPhase || ''}`
         : gameState?.turnNumber || 0;
 
-    // Gunakan tanda tangan giliran + jam lokal perangkat ini (mencegah bug selisih jam antar HP/PC yang memicu Bot AFK instan)
+    // Gunakan tanda tangan giliran + jam lokal perangkat ini (disimpan ke localStorage agar saat refresh timer tidak reset ke 0/1)
     const turnSignature = `${activeGameType}_${currentId}_${turnStep}`;
     if (prevTurnPlayerIdRef.current !== turnSignature) {
       prevTurnPlayerIdRef.current = turnSignature;
-      turnStartTimeRef.current = Date.now();
-      setTurnElapsed(0);
+      let restoredStartTime = null;
+      try {
+        const rawSaved = localStorage.getItem('poker_turn_timer_state');
+        if (rawSaved) {
+          const parsed = JSON.parse(rawSaved);
+          if (parsed && parsed.signature === turnSignature && Number.isFinite(parsed.startTime)) {
+            restoredStartTime = parsed.startTime;
+          }
+        }
+      } catch {}
+
+      const effectiveStart = restoredStartTime || Date.now();
+      turnStartTimeRef.current = effectiveStart;
+      setTurnElapsed(Math.max(0, Math.floor((Date.now() - effectiveStart) / 1000)));
+
+      if (!restoredStartTime) {
+        try {
+          localStorage.setItem(
+            'poker_turn_timer_state',
+            JSON.stringify({ signature: turnSignature, startTime: effectiveStart })
+          );
+        } catch {}
+      }
     }
 
     const interval = setInterval(() => {
