@@ -281,6 +281,49 @@ const shortMeldB2 = meldCardsJengkes(drawB2.gameState, 'player_1', [c(5, 'hearts
 assert.equal(shortMeldB2.success, true);
 assert.equal(discardCardJengkes(shortMeldB2.gameState, 'player_1', c(2, 'clubs')).success, false, 'Using 7♥ from [7♥, 8♥] must require 8♥ and 4-card meld');
 
+// 10. Scenario C: take [4♦, 7♠, 9♠], meld 2♦ 3♦ 4♦ AND 7♠ 8♠ 9♠ (3 cards) -> MUST be valid without 4-card spade expansion!
+let gScenarioC = initJengkes({ playerCount: 4 });
+gScenarioC.jokerIndicatorCard = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' };
+gScenarioC.melds.player_1 = [];
+gScenarioC.hands.player_1 = [c(2, 'diamonds'), c(3, 'diamonds'), c(8, 'spades'), c(5, 'clubs')];
+gScenarioC.hands.player_1.forEach((x) => { x.isJoker = false; });
+gScenarioC.discardPile = [
+  { card: c(4, 'diamonds'), discardedByPlayerId: 'player_2', turnNumber: 1 },
+  { card: c(7, 'spades'), discardedByPlayerId: 'player_3', turnNumber: 2 },
+  { card: c(9, 'spades'), discardedByPlayerId: 'player_4', turnNumber: 3 },
+];
+gScenarioC.discardPile.forEach((e) => { e.card.isJoker = false; });
+const drawC = drawFromDiscardJengkes(gScenarioC, 'player_1', 3);
+assert.equal(drawC.success, true);
+const meldC1 = meldCardsJengkes(drawC.gameState, 'player_1', [c(2, 'diamonds'), c(3, 'diamonds'), c(4, 'diamonds')]);
+assert.equal(meldC1.success, true);
+const meldC2 = meldCardsJengkes(meldC1.gameState, 'player_1', [c(7, 'spades'), c(8, 'spades'), c(9, 'spades')]);
+assert.equal(meldC2.success, true);
+const discC = discardCardJengkes(meldC2.gameState, 'player_1', c(5, 'clubs'));
+assert.equal(discC.success, true, 'Scenario C: 7♠ 8♠ 9♠ (3 cards) must be allowed when 4♦ from discard is already melded');
+
+// 11. Flexible Joker scoring: NUMBER meld (+5), COURT meld (+10), ACE meld (+15), unmelded in hand (-25)
+let gJokerScore = initJengkes({ playerCount: 2 });
+const jokerInd = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' }; // All Qs are Joker
+gJokerScore.jokerIndicatorCard = jokerInd;
+const qHeartsJoker = c('Q', 'hearts');
+const qClubsJoker = c('Q', 'clubs');
+const qDiamondsJoker = c('Q', 'diamonds');
+const qSpadesJoker = c('Q', 'spades');
+gJokerScore.melds.player_1 = [
+  { id: 'm_num', tier: 'NUMBER', cards: [c(4, 'hearts'), c(5, 'hearts'), qHeartsJoker] },   // 5+5+5 = 15
+  { id: 'm_crt', tier: 'COURT', cards: [c('J', 'clubs'), qClubsJoker, c('K', 'clubs')] },   // 10+10+10 = 30
+  { id: 'm_ace', tier: 'ACE', cards: [c('A', 'spades'), c('A', 'hearts'), qDiamondsJoker] }, // 15+15+15 = 45
+];
+gJokerScore.hands.player_1 = [qSpadesJoker]; // unmelded Joker -> -25
+gJokerScore.melds.player_2 = [];
+gJokerScore.hands.player_2 = [c(2, 'clubs')];
+const jokerEnd = finishRoundJengkes(gJokerScore, 'player_2');
+const jP1 = jokerEnd.gameState.rankings.find((r) => r.id === 'player_1');
+assert.equal(jP1.meldScore, 90, 'Joker meld points must adapt to tier: 15 (num) + 30 (court) + 45 (ace) = 90');
+assert.equal(jP1.handPenalty, 25, 'Unmelded Joker in hand must remain -25 penalty');
+assert.equal(jP1.score, 65, '90 - 25 = 65');
+
 console.log('✓ ALL REMI JENGKES ENGINE TESTS PASSED!');
 
 // 6. Simulate full 7-player bot match to completion

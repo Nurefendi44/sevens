@@ -86,6 +86,37 @@ export function getJengkesCardPoints(card, jokerIndicatorCard = null) {
 }
 
 /**
+ * Calculates total points for a valid meld:
+ * - Non-Joker cards use their base tier value (NUMBER=5, COURT=10, ACE=15)
+ * - Joker cards adapt to the meld's tier (ACE=15, COURT=10, NUMBER=5)
+ *   (Unmelded Jokers in hand remain -25 via getJengkesCardPoints).
+ */
+export function getJengkesMeldPoints(meldOrCards, deckCount = 1, jokerIndicatorCard = null) {
+  const cards = Array.isArray(meldOrCards) ? meldOrCards : (meldOrCards?.cards || []);
+  if (cards.length === 0) return 0;
+
+  let meldTier = !Array.isArray(meldOrCards) ? meldOrCards?.tier : null;
+  if (!meldTier || meldTier === JENGKES_TIERS.JOKER) {
+    const nonJoker = cards.find((c) => getJengkesCardTier(c, jokerIndicatorCard) !== JENGKES_TIERS.JOKER);
+    if (nonJoker) {
+      meldTier = getJengkesCardTier(nonJoker, jokerIndicatorCard);
+    } else {
+      const v = validateJengkesMeld(cards, deckCount, jokerIndicatorCard);
+      meldTier = v.tier || JENGKES_TIERS.NUMBER;
+    }
+  }
+
+  const jokerMeldValue = JENGKES_BASE_POINTS[meldTier] || JENGKES_BASE_POINTS.JOKER;
+  return cards.reduce((sum, c) => {
+    const tier = getJengkesCardTier(c, jokerIndicatorCard);
+    if (tier === JENGKES_TIERS.JOKER) {
+      return sum + jokerMeldValue;
+    }
+    return sum + (JENGKES_BASE_POINTS[tier] || 0);
+  }, 0);
+}
+
+/**
  * Pentung penalty/bonus value (10x base value)
  */
 export function getJengkesPentungPoints(card, jokerIndicatorCard = null) {
@@ -347,10 +378,11 @@ export function buildPendingDiscardRule(takenEntries = [], deckCount = 1, jokerI
 /**
  * Checks whether pendingDiscardRule constraints are satisfied by melds created this turn:
  *  - At least 1 card from takenCardIds must be melded (remaining unused cards may be kept or discarded)
- *  - For each connected group in requiredMinimumMelds (k >= 2):
- *      - If 0 cards from that group were melded this turn, the group is NOT required.
- *      - If >= 1 card from that group was melded, ALL cards in that group must be melded
- *        with total length >= requiredLength (2*k).
+ *  - Satisfied if EITHER:
+ *      1) At least 1 standalone taken card (outside any connected k>=2 group) is melded in a valid >= 3 meld
+ *         (if so, any other taken connected-group cards melded in separate melds do NOT trigger 2k expansion), OR
+ *      2) At least 1 connected group in requiredMinimumMelds (k >= 2) has ALL its cards melded
+ *         with total length >= requiredLength (2*k).
  */
 export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
   if (!pendingRule || !pendingRule.takenCardIds || pendingRule.takenCardIds.length === 0) {
@@ -365,14 +397,39 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
   }
 
   const meldedTakenCount = pendingRule.takenCardIds.filter((id) => meldedCardIds.has(id)).length;
+  if (meldedTakenCount < 1) {
+    return {
+      satisfied: false,
+      reason: 'Minimal 1 kartu dari tumpukan buangan wajib dirangkai & diturunkan terlebih dahulu!',
+      unsatisfiedGroupCardIds: [],
+    };
+  }
+
+  const groups = pendingRule.requiredMinimumMelds || [];
+  const groupedCardIds = new Set();
+  for (const req of groups) {
+    for (const id of req.groupCardIds || []) {
+      groupedCardIds.add(id);
+    }
+  }
+
+  // If player melded at least 1 standalone taken card (e.g. 4♦ when taking [4♦, 7♠, 9♠]),
+  // the discard obligation is already fulfilled and other connected groups (like 7♠ 8♠ 9♠) need no 2k expansion.
+  const hasSatisfiedStandalone = pendingRule.takenCardIds.some(
+    (id) => !groupedCardIds.has(id) && meldedCardIds.has(id)
+  );
+  if (hasSatisfiedStandalone) {
+    return { satisfied: true, unsatisfiedGroupCardIds: [] };
+  }
+
   const unsatisfiedGroupCardIds = new Set();
   let firstGroupError = null;
+  let hasSatisfiedGroup = false;
 
-  for (const req of pendingRule.requiredMinimumMelds || []) {
+  for (const req of groups) {
     const groupSet = new Set(req.groupCardIds);
     const usedInGroup = req.groupCardIds.filter((id) => meldedCardIds.has(id));
     if (usedInGroup.length === 0) {
-      // Player did not meld any card from this connected group -> expansion penalty does not apply
       continue;
     }
     const missingInGroup = req.groupCardIds.filter((id) => !meldedCardIds.has(id));
@@ -382,7 +439,9 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
         totalLen += meld.cards.length;
       }
     }
-    if (missingInGroup.length > 0 || totalLen < req.requiredLength) {
+    if (missingInGroup.length === 0 && totalLen >= req.requiredLength) {
+      hasSatisfiedGroup = true;
+    } else {
       missingInGroup.forEach((id) => unsatisfiedGroupCardIds.add(id));
       if (!firstGroupError) {
         firstGroupError = `Hukuman rangkaian beruntun: ${req.groupCards.length} kartu serangkaian dari buangan wajib turun semua dengan total minimal ${req.requiredLength} kartu (baru ${totalLen} kartu)!`;
@@ -390,12 +449,8 @@ export function checkPendingDiscardSatisfied(pendingRule, meldedThisTurn = []) {
     }
   }
 
-  if (meldedTakenCount < 1) {
-    return {
-      satisfied: false,
-      reason: 'Minimal 1 kartu dari tumpukan buangan wajib dirangkai & diturunkan terlebih dahulu!',
-      unsatisfiedGroupCardIds: [...unsatisfiedGroupCardIds],
-    };
+  if (hasSatisfiedGroup) {
+    return { satisfied: true, unsatisfiedGroupCardIds: [] };
   }
 
   if (firstGroupError) {
@@ -1117,17 +1172,19 @@ export function extractBestMeldsFromHand(handCards = [], deckCount = 1, jokerInd
     const key = cards.map((c) => c.id).sort().join('|');
     if (!seenKey.has(key)) {
       seenKey.add(key);
-      const pts = cards.reduce((s, c) => s + getJengkesCardPoints(c, jokerIndicatorCard), 0);
+      const pts = getJengkesMeldPoints(cards, deckCount, jokerIndicatorCard);
+      const handPts = cards.reduce((s, c) => s + getJengkesCardPoints(c, jokerIndicatorCard), 0);
       candidates.push({
         cards,
         ids: new Set(cards.map((c) => c.id)),
         points: pts,
+        handPoints: handPts,
       });
     }
   }
 
-  // Sort highest points first for faster pruning
-  candidates.sort((a, b) => b.points - a.points);
+  // Sort highest net gain (meld points + saved hand penalty) first for faster pruning
+  candidates.sort((a, b) => (b.points + b.handPoints) - (a.points + a.handPoints));
 
   const totalHandPoints = handCards.reduce(
     (s, c) => s + getJengkesCardPoints(c, jokerIndicatorCard),
@@ -1137,8 +1194,8 @@ export function extractBestMeldsFromHand(handCards = [], deckCount = 1, jokerInd
   let bestNetScore = -totalHandPoints;
   let bestChosen = [];
 
-  const search = (startIdx, usedIds, chosen, meldPts) => {
-    const remPenalty = totalHandPoints - meldPts;
+  const search = (startIdx, usedIds, chosen, meldPts, usedHandPts) => {
+    const remPenalty = totalHandPoints - usedHandPts;
     const net = meldPts - remPenalty;
     if (net > bestNetScore) {
       bestNetScore = net;
@@ -1158,13 +1215,13 @@ export function extractBestMeldsFromHand(handCards = [], deckCount = 1, jokerInd
 
       for (const id of cand.ids) usedIds.add(id);
       chosen.push(cand.cards);
-      search(i + 1, usedIds, chosen, meldPts + cand.points);
+      search(i + 1, usedIds, chosen, meldPts + cand.points, usedHandPts + cand.handPoints);
       chosen.pop();
       for (const id of cand.ids) usedIds.delete(id);
     }
   };
 
-  search(0, new Set(), [], 0);
+  search(0, new Set(), [], 0, 0);
 
   const meldedIds = new Set(bestChosen.flatMap((cards) => cards.map((c) => c.id)));
   const melds = bestChosen.map((cards, idx) => {
@@ -1231,8 +1288,15 @@ export function finishRoundJengkes(gameState, closerId = null, customReason = nu
     const sumCardsPoints = (cards = []) =>
       cards.reduce((s, c) => s + getJengkesCardPoints(c, gameState.jokerIndicatorCard), 0);
 
-    const tableMeldScore = tableMelds.reduce((sum, m) => sum + sumCardsPoints(m.cards), 0);
-    const autoHandMeldScore = autoHandMelds.reduce((sum, m) => sum + sumCardsPoints(m.cards), 0);
+    const deckCount = gameState.deckCount || 1;
+    const tableMeldScore = tableMelds.reduce(
+      (sum, m) => sum + getJengkesMeldPoints(m, deckCount, gameState.jokerIndicatorCard),
+      0
+    );
+    const autoHandMeldScore = autoHandMelds.reduce(
+      (sum, m) => sum + getJengkesMeldPoints(m, deckCount, gameState.jokerIndicatorCard),
+      0
+    );
     const meldScore = tableMeldScore + autoHandMeldScore;
     const handPenalty = sumCardsPoints(unmeldedCards);
 
