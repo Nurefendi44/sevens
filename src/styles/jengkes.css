@@ -721,3 +721,285 @@
   color: #cbd5e1;
   line-height: 1.4;
 }
+
+/* ===================================================
+   MOBILE RESPONSIVE REVAMP (<= 768px & <= 480px)
+   =================================================== */
+@media (max-width: 768px) {
+  .jengkes-table-felt {
+    padding: 0.65rem 0.55rem 5.8rem;
+    border-radius: 14px;
+    gap: 0.65rem;
+    min-height: calc(100vh - 96px);
+  }
+
+  .jengkes-top-status-bar {
+    gap: 0.35rem;
+  }
+
+  .jengkes-deck-badge,
+  .jengkes-phase-badge {
+    font-size: 0.68rem;
+    padding: 0.28rem 0.6rem;
+    gap: 4px;
+  }
+
+  .jengkes-mandatory-banner,
+  .jengkes-pentung-warning,
+  .jengkes-alert-banner {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.74rem;
+    line-height: 1.35;
+  }
+
+  /* Compact 2-column opponents grid */
+  .jengkes-opponents-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .jengkes-opponent-card {
+    min-width: 0;
+    max-width: none;
+    padding: 0.4rem 0.55rem;
+    border-radius: 10px;
+    gap: 0.25rem;
+  }
+
+  .jengkes-opp-header {
+    font-size: 0.72rem;
+    gap: 4px;
+  }
+
+  .jengkes-turn-pill {
+    font-size: 0.58rem;
+    padding: 0.1rem 0.35rem;
+  }
+
+  /* Center Arena: Row 1 = Draw Deck + Joker Indicator, Row 2 = Full-width Discard Pile */
+  .jengkes-center-arena {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    width: 100%;
+    margin: 0.1rem 0;
+  }
+
+  .jengkes-pile-box {
+    padding: 0.55rem 0.6rem;
+    border-radius: 12px;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .pile-title {
+    font-size: 0.7rem;
+    text-align: center;
+  }
+
+  .jengkes-joker-indicator-label {
+    font-size: 0.68rem;
+    white-space: normal;
+    text-align: center;
+  }
+
+  /* Override mini card size inside Joker Indicator on mobile so it is crisp */
+  .jengkes-joker-indicator-box .playing-card.mini {
+    width: 44px;
+    height: 62px;
+    border-radius: 6px;
+    padding: 3px 4px;
+  }
+
+  .jengkes-joker-indicator-box .playing-card.mini .card-rank {
+    font-size: 0.78rem;
+  }
+
+  .jengkes-joker-indicator-box .playing-card.mini .card-suit-mini {
+    display: block;
+    font-size: 0.68rem;
+  }
+
+  .jengkes-joker-indicator-box .playing-card.mini .card-suit-big {
+    font-size: 1.15rem;
+  }
+
+  /* Full-width, easily readable Discard Pile */
+  .jengkes-discard-box {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.6rem 0.65rem;
+  }
+
+  .jengkes-discard-fan {
+    width: 100%;
+    gap: 6px;
+    padding: 10px 4px 8px;
+    min-height: 92px;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
+
+  /* Remove negative overlap on mobile so every discarded card is 100% readable */
+  .discard-fan-card + .discard-fan-card {
+    margin-left: 0;
+  }
+
+  .discard-fan-card {
+    scroll-snap-align: end;
+  }
+
+  /* Override tiny 23x35 mini card size inside Discard Pile on mobile */
+  .jengkes-discard-fan .playing-card.mini {
+    width: 46px;
+    height: 66px;
+    border-radius: 7px;
+    padding: 3px 4px;
+  }
+
+  .jengkes-discard-fan .playing-card.mini .card-rank {
+    font-size: 0.84rem;
+    line-height: 1;
+  }
+
+  .jengkes-discard-fan .playing-card.mini .card-suit-mini {
+    display: block;
+    font-size: 0.72rem;
+    line-height: 1;
+  }
+
+  .jengkes-discard-fan .playing-card.mini .card-suit-big {
+    font-size: 1.25rem;
+  }
+
+  .discard-top-tag {
+    font-size: 0.54rem;
+    margin-top: 3px;
+  }
+
+  .discard-take-controls {
+    width: 100%;
+  }
+
+  .take-count-stepper {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .take-num-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 0.82rem;
+  }
+
+  .btn-take-discard {
+    width: 100%;
+    justify-content: center;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.78rem;
+  }
+
+  /* Player Tray & Melds on Table */
+  .jengkes-tray {
+    padding: 0.65rem 0.6rem;
+    border-radius: 12px;
+    gap: 0.55rem;
+  }
+
+  .jengkes-meld-group .playing-card.mini {
+    width: 34px;
+    height: 48px;
+    border-radius: 5px;
+    padding: 2px 3px;
+  }
+
+  .jengkes-meld-group .playing-card.mini .card-rank {
+    font-size: 0.7rem;
+  }
+
+  .jengkes-meld-group .playing-card.mini .card-suit-mini {
+    display: block;
+    font-size: 0.58rem;
+  }
+
+  .jengkes-meld-group .playing-card.mini .card-suit-big {
+    font-size: 0.95rem;
+  }
+
+  .jengkes-tray-header {
+    font-size: 0.78rem;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .jengkes-inline-turn-pill {
+    font-size: 0.68rem;
+    padding: 0.14rem 0.48rem;
+  }
+
+  .jengkes-hand-grid {
+    gap: 5px;
+  }
+
+  /* Floating Bottom Dock */
+  .jengkes-floating-dock-wrapper {
+    bottom: 8px;
+    width: calc(100vw - 14px);
+    max-width: 440px;
+  }
+
+  .jengkes-combo-pill {
+    font-size: 0.7rem;
+    padding: 0.28rem 0.7rem;
+    text-align: center;
+  }
+
+  .jengkes-floating-dock {
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+    padding: 0.42rem 0.5rem;
+  }
+
+  .btn-jengkes-meld,
+  .btn-jengkes-discard {
+    flex: 1;
+    justify-content: center;
+    padding: 0.48rem 0.55rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .btn-jengkes-reset,
+  .btn-jengkes-rules {
+    padding: 0.48rem 0.6rem;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 400px) {
+  .jengkes-discard-fan .playing-card.mini {
+    width: 42px;
+    height: 60px;
+  }
+
+  .jengkes-discard-fan .playing-card.mini .card-rank {
+    font-size: 0.76rem;
+  }
+
+  .jengkes-discard-fan .playing-card.mini .card-suit-big {
+    font-size: 1.1rem;
+  }
+
+  .btn-jengkes-meld,
+  .btn-jengkes-discard {
+    font-size: 0.68rem;
+    padding: 0.45rem 0.45rem;
+    gap: 4px;
+  }
+}
