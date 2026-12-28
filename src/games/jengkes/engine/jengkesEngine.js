@@ -78,6 +78,37 @@ export function getJengkesCardTier(card, jokerIndicatorCard = null) {
 }
 
 /**
+ * Returns the natural tier of a card ignoring Joker status ('NUMBER' | 'COURT' | 'ACE' | null).
+ */
+export function getJengkesNaturalTier(card) {
+  if (!card || card.isJoker || card.rank === 'JOKER' || card.suit === 'joker') return null;
+  const num = getJengkesNumericRank(card);
+  if (num >= 2 && num <= 10) return JENGKES_TIERS.NUMBER;
+  if (num >= 11 && num <= 13) return JENGKES_TIERS.COURT;
+  if (num === 14 || num === 1) return JENGKES_TIERS.ACE;
+  return null;
+}
+
+/**
+ * Checks whether a Joker card is allowed in a meld of `targetTier`:
+ * - Joker Angka (2-10): hanya untuk rangkaian ANGKA (NUMBER)
+ * - Joker Court (J, Q, K): untuk rangkaian ANGKA (NUMBER) dan COURT (J, Q, K)
+ * - Joker As (A): untuk rangkaian ANGKA (NUMBER) dan AS (ACE)
+ */
+export function canJokerJoinTier(jokerCard, targetTier) {
+  const natTier = getJengkesNaturalTier(jokerCard);
+  if (!natTier) return true;
+  if (natTier === JENGKES_TIERS.NUMBER) return targetTier === JENGKES_TIERS.NUMBER;
+  if (natTier === JENGKES_TIERS.COURT) {
+    return targetTier === JENGKES_TIERS.NUMBER || targetTier === JENGKES_TIERS.COURT;
+  }
+  if (natTier === JENGKES_TIERS.ACE) {
+    return targetTier === JENGKES_TIERS.NUMBER || targetTier === JENGKES_TIERS.ACE;
+  }
+  return false;
+}
+
+/**
  * Base point value of a card: NUMBER=5, COURT=10, ACE=15, JOKER=25
  */
 export function getJengkesCardPoints(card, jokerIndicatorCard = null) {
@@ -193,6 +224,28 @@ export function validateJengkesMeld(cards = [], deckCount = 1, jokerIndicatorCar
 
   const tier = [...tiers][0];
 
+  for (const jk of jokers) {
+    if (!canJokerJoinTier(jk, tier)) {
+      const natTier = getJengkesNaturalTier(jk);
+      const jkLabel =
+        natTier === JENGKES_TIERS.NUMBER
+          ? 'Joker Angka (2-10)'
+          : natTier === JENGKES_TIERS.COURT
+          ? 'Joker Court (J-Q-K)'
+          : 'Joker As (A)';
+      const targetLabel =
+        tier === JENGKES_TIERS.NUMBER
+          ? 'Angka (2-10)'
+          : tier === JENGKES_TIERS.COURT
+          ? 'Court (J-Q-K)'
+          : 'As (A)';
+      return {
+        isValid: false,
+        error: `${jkLabel} tidak dapat digunakan pada rangkaian ${targetLabel}!`,
+      };
+    }
+  }
+
   // ACE tier: Set / Of a Kind of Aces
   if (tier === JENGKES_TIERS.ACE) {
     const maxAces = 4 * (deckCount >= 2 ? 2 : 1);
@@ -305,7 +358,9 @@ export function validateJengkesMeld(cards = [], deckCount = 1, jokerIndicatorCar
 function areCardsConnectedForDiscard(a, b, deckCount = 1, jokerIndicatorCard = null) {
   const tA = getJengkesCardTier(a, jokerIndicatorCard);
   const tB = getJengkesCardTier(b, jokerIndicatorCard);
-  if (tA === JENGKES_TIERS.JOKER || tB === JENGKES_TIERS.JOKER) return true;
+  if (tA === JENGKES_TIERS.JOKER && tB === JENGKES_TIERS.JOKER) return true;
+  if (tA === JENGKES_TIERS.JOKER) return canJokerJoinTier(a, tB);
+  if (tB === JENGKES_TIERS.JOKER) return canJokerJoinTier(b, tA);
   if (tA !== tB) return false;
   if (tA === JENGKES_TIERS.ACE) {
     return deckCount >= 2 ? true : a.suit !== b.suit;

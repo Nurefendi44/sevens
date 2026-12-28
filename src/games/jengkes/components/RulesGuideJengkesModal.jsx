@@ -71,7 +71,9 @@ export default function RulesGuideJengkesModal({ isOpen = true, onClose }) {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', background: 'rgba(168, 85, 247, 0.16)', borderRadius: '6px', border: '1px solid rgba(168, 85, 247, 0.38)', flexWrap: 'wrap' }}>
                 <strong>★ JOKER (WILDCARD)</strong>
-                <span style={{ color: '#e9d5ff' }}>Skor fleksibel ikut kasta rangkaian (+5 Angka / +10 Court / +15 As) • Sisa tak jadi di tangan −25 (Pentung 250)</span>
+                <span style={{ color: '#e9d5ff' }}>
+                  Joker Angka hanya untuk <strong>Angka</strong> • Joker J/Q/K untuk <strong>Angka &amp; Court</strong> • Joker As untuk <strong>Angka &amp; As</strong> • Skor ikut kasta (+5/+10/+15), sisa tak jadi −25 (Pentung 250)
+                </span>
               </div>
             </div>
           </div>

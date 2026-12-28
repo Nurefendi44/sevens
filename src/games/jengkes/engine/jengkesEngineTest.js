@@ -308,12 +308,12 @@ const jokerInd = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' }; //
 gJokerScore.jokerIndicatorCard = jokerInd;
 const qHeartsJoker = c('Q', 'hearts');
 const qClubsJoker = c('Q', 'clubs');
-const qDiamondsJoker = c('Q', 'diamonds');
+const literalJoker = joker(1);
 const qSpadesJoker = c('Q', 'spades');
 gJokerScore.melds.player_1 = [
   { id: 'm_num', tier: 'NUMBER', cards: [c(4, 'hearts'), c(5, 'hearts'), qHeartsJoker] },   // 5+5+5 = 15
   { id: 'm_crt', tier: 'COURT', cards: [c('J', 'clubs'), qClubsJoker, c('K', 'clubs')] },   // 10+10+10 = 30
-  { id: 'm_ace', tier: 'ACE', cards: [c('A', 'spades'), c('A', 'hearts'), qDiamondsJoker] }, // 15+15+15 = 45
+  { id: 'm_ace', tier: 'ACE', cards: [c('A', 'spades'), c('A', 'hearts'), literalJoker] },  // 15+15+15 = 45
 ];
 gJokerScore.hands.player_1 = [qSpadesJoker]; // unmelded Joker -> -25
 gJokerScore.melds.player_2 = [];
@@ -323,6 +323,24 @@ const jP1 = jokerEnd.gameState.rankings.find((r) => r.id === 'player_1');
 assert.equal(jP1.meldScore, 90, 'Joker meld points must adapt to tier: 15 (num) + 30 (court) + 45 (ace) = 90');
 assert.equal(jP1.handPenalty, 25, 'Unmelded Joker in hand must remain -25 penalty');
 assert.equal(jP1.score, 65, '90 - 25 = 65');
+
+// 12. Joker tier restrictions:
+// - Joker Angka (5): ONLY NUMBER
+const ind5 = { id: 'D1_5_spades', rank: 5, label: '5', suit: 'spades' };
+assert.equal(validateJengkesMeld([c(2, 'hearts'), c(3, 'hearts'), c(5, 'clubs')], 1, ind5).isValid, true);
+assert.equal(validateJengkesMeld([c('J', 'hearts'), c('Q', 'hearts'), c(5, 'clubs')], 1, ind5).isValid, false, 'Joker Angka cannot join COURT meld');
+assert.equal(validateJengkesMeld([c('A', 'hearts'), c('A', 'spades'), c(5, 'clubs')], 1, ind5).isValid, false, 'Joker Angka cannot join ACE meld');
+
+// - Joker Court (Q): NUMBER and COURT only
+const indQ = { id: 'D1_Q_spades', rank: 12, label: 'Q', suit: 'spades' };
+assert.equal(validateJengkesMeld([c(2, 'hearts'), c(3, 'hearts'), c('Q', 'clubs')], 1, indQ).isValid, true);
+assert.equal(validateJengkesMeld([c('J', 'hearts'), c('K', 'hearts'), c('Q', 'clubs')], 1, indQ).isValid, true);
+assert.equal(validateJengkesMeld([c('A', 'hearts'), c('A', 'spades'), c('Q', 'clubs')], 1, indQ).isValid, false, 'Joker Court cannot join ACE meld');
+
+// - Joker As (A): NUMBER and ACE only (not COURT)
+const indA = { id: 'D1_A_spades', rank: 14, label: 'A', suit: 'spades' };
+assert.equal(validateJengkesMeld([c(2, 'hearts'), c(3, 'hearts'), c('A', 'clubs')], 1, indA).isValid, true);
+assert.equal(validateJengkesMeld([c('J', 'hearts'), c('Q', 'hearts'), c('A', 'clubs')], 1, indA).isValid, false, 'Joker As cannot join COURT meld');
 
 console.log('✓ ALL REMI JENGKES ENGINE TESTS PASSED!');
 
