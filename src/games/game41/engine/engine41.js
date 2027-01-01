@@ -3,7 +3,8 @@
  * Supports 4, 5, or 6 players.
  */
 
-import { createDeck, shuffleDeck, cardEquals } from '../../../engine/deck.js';
+import { createDeck, cardEquals } from '../../../engine/deck.js';
+import { shuffleForDeal } from '../../../engine/shuffleMode.js';
 import { GAME_STATUS_41, TURN_PHASE_41, DRAW_SOURCE_41 } from './constants41.js';
 import { calculateHandScore41, determineWinners41 } from './scoring41.js';
 
@@ -34,7 +35,8 @@ export function initGame41(config = DEFAULT_CONFIG_41, customPlayers = null) {
       }));
 
   // Shuffle 52-card standard deck
-  const deck = shuffleDeck(createDeck());
+  // (dibalik karena kartu diambil dari ujung dek lewat pop)
+  const deck = shuffleForDeal(createDeck(), playerCount, 4).reverse();
 
   // Deal 4 cards to each player
   const hands = {};

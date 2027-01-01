@@ -30,7 +30,7 @@ export function createDeck() {
 /**
  * Generates cryptographically secure random float [0, 1) with Math.random fallback.
  */
-function secureRandom() {
+export function secureRandom() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.getRandomValues) {
     const buf = new Uint32Array(1);
     globalThis.crypto.getRandomValues(buf);

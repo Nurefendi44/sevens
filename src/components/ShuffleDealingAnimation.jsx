@@ -11,6 +11,14 @@ const SUIT_COLORS = {
   clubs: '#0f172a',
 };
 
+// Durasi animasi (ms). Total sekitar 4 detik, berapa pun jumlah kartunya.
+const SHUFFLE_MS = 1400;
+const DEAL_MS = 1000;
+const DEAL_TICK_MS = 40;
+const REVEAL_MS = 500;
+const REVEAL_HOLD_MS = 500;
+const FADE_OUT_MS = 200; // samakan dengan .dealing-fullscreen-overlay.fade-out
+
 export default function ShuffleDealingAnimation({
   isActive,
   onComplete,
@@ -19,20 +27,13 @@ export default function ShuffleDealingAnimation({
 }) {
   // Animation Phases: 'shuffle' | 'dealing' | 'revealing' | 'done'
   const [phase, setPhase] = useState('shuffle');
-  const [shuffleSubStage, setShuffleSubStage] = useState('wash'); // 'wash' | 'riffle1' | 'cut' | 'riffle2'
-  const [shuffleSecondsLeft, setShuffleSecondsLeft] = useState(15);
   const [totalDealt, setTotalDealt] = useState(0);
-  const [bottomDealtCount, setBottomDealtCount] = useState(0);
-  const [leftDealtCount, setLeftDealtCount] = useState(0);
-  const [topDealtCount, setTopDealtCount] = useState(0);
-  const [rightDealtCount, setRightDealtCount] = useState(0);
   const [flyingCard, setFlyingCard] = useState(null); // { id, target: 'bottom'|'left'|'top'|'right' }
   const [flippedCards, setFlippedCards] = useState(new Set()); // Set of indices flipped to face-up
   const [isFadingOut, setIsFadingOut] = useState(false);
 
   const timerRef = useRef(null);
   const shuffleTimersRef = useRef([]);
-  const countdownIntervalRef = useRef(null);
   const dealIntervalRef = useRef(null);
   const revealIntervalRef = useRef(null);
 
@@ -56,6 +57,16 @@ export default function ShuffleDealingAnimation({
     : (playerCount === 2 ? 26 : playerCount === 3 ? 17 : playerCount === 5 ? 10 : playerCount === 6 ? 8 : 13);
   const totalCards = cardsPerHand * playerCount;
 
+  // Kartu dibagikan berputar, jadi jumlah per kursi cukup diturunkan dari totalDealt
+  const dealtTo = (seat) => {
+    const idx = targets.findIndex((t) => t.startsWith(seat));
+    return idx === -1 ? 0 : Math.max(0, Math.ceil((totalDealt - idx) / playerCount));
+  };
+  const bottomDealtCount = dealtTo('bottom');
+  const leftDealtCount = dealtTo('left');
+  const topDealtCount = dealtTo('top');
+  const rightDealtCount = dealtTo('right');
+
   // Hand cards to display for user
   const displayHand = playerHand && playerHand.length > 0
     ? playerHand
@@ -70,7 +81,6 @@ export default function ShuffleDealingAnimation({
   // Clean all timers
   const clearAllTimers = () => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
     if (dealIntervalRef.current) clearInterval(dealIntervalRef.current);
     if (revealIntervalRef.current) clearInterval(revealIntervalRef.current);
     shuffleTimersRef.current.forEach((t) => clearTimeout(t));
@@ -81,13 +91,7 @@ export default function ShuffleDealingAnimation({
     if (!isActive) {
       clearAllTimers();
       setPhase('shuffle');
-      setShuffleSubStage('wash');
-      setShuffleSecondsLeft(15);
       setTotalDealt(0);
-      setBottomDealtCount(0);
-      setLeftDealtCount(0);
-      setTopDealtCount(0);
-      setRightDealtCount(0);
       setFlyingCard(null);
       setFlippedCards(new Set());
       setIsFadingOut(false);
@@ -96,114 +100,43 @@ export default function ShuffleDealingAnimation({
 
     // Reset state for new animation run
     setPhase('shuffle');
-    setShuffleSubStage('wash');
-    setShuffleSecondsLeft(15);
     setTotalDealt(0);
-    setBottomDealtCount(0);
-    setLeftDealtCount(0);
-    setTopDealtCount(0);
-    setRightDealtCount(0);
     setFlyingCard(null);
     setFlippedCards(new Set());
     setIsFadingOut(false);
 
-    // =========================================================================
-    // STEP 1: AUTHENTIC CASINO SHUFFLE SEQUENCE (15 SECONDS MINIMUM)
-    // =========================================================================
+    // STEP 1: KOCOK SINGKAT
     audio.shuffleSound();
+    shuffleTimersRef.current.push(
+      setTimeout(() => audio.riffleFlutterSound(), SHUFFLE_MS * 0.4),
+      setTimeout(() => audio.deckCutTapSound(), SHUFFLE_MS * 0.9)
+    );
 
-    // 1-second interval countdown for 15s display
-    countdownIntervalRef.current = setInterval(() => {
-      setShuffleSecondsLeft((prev) => Math.max(prev - 1, 0));
-    }, 1000);
-
-    const addShuffleTimer = (fn, delay) => {
-      const id = setTimeout(fn, delay);
-      shuffleTimersRef.current.push(id);
-    };
-
-    // Stage 1.1: 0s - 4s (Wash & Scramble on felt)
-    addShuffleTimer(() => {
-      audio.shuffleSound();
-    }, 2000);
-
-    // Stage 1.2: 4s - 8s (First Riffle Shuffle & Arch Bridge)
-    addShuffleTimer(() => {
-      setShuffleSubStage('riffle1');
-      audio.riffleFlutterSound();
-    }, 4000);
-
-    addShuffleTimer(() => {
-      audio.riffleFlutterSound();
-    }, 6200);
-
-    // Stage 1.3: 8s - 11.5s (Triple Strip Cut & Interlace)
-    addShuffleTimer(() => {
-      setShuffleSubStage('cut');
-      audio.deckCutTapSound();
-    }, 8000);
-
-    addShuffleTimer(() => {
-      audio.deckCutTapSound();
-    }, 9800);
-
-    // Stage 1.4: 11.5s - 15.2s (Final Fast Riffle & Casino Box Tap)
-    addShuffleTimer(() => {
-      setShuffleSubStage('riffle2');
-      audio.riffleFlutterSound();
-    }, 11500);
-
-    addShuffleTimer(() => {
-      audio.riffleFlutterSound();
-    }, 13300);
-
-    addShuffleTimer(() => {
-      audio.deckCutTapSound();
-    }, 14700);
-
-    // End of 15-second Shuffling: Transition to Dealing Phase at 15200ms
+    // STEP 2: BAGIKAN KARTU TERTUTUP
+    // Dek besar dibagikan beberapa kartu per tick supaya durasinya tetap ~DEAL_MS
     timerRef.current = setTimeout(() => {
-      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-      // =======================================================================
-      // STEP 2: DEALING ONE-BY-ONE FACE-DOWN
-      // Cards dealt sequentially around the table
-      // =======================================================================
       setPhase('dealing');
-      let currentCardIndex = 0;
-      const dealTargets = targets;
+      const cardsPerTick = Math.max(1, Math.ceil(totalCards / (DEAL_MS / DEAL_TICK_MS)));
+      let dealt = 0;
+      let tick = 0;
 
       dealIntervalRef.current = setInterval(() => {
-        if (currentCardIndex >= totalCards) {
-          if (dealIntervalRef.current) clearInterval(dealIntervalRef.current);
+        if (dealt >= totalCards) {
+          clearInterval(dealIntervalRef.current);
           setFlyingCard(null);
-
-          // All cards are dealt! Transition to REVEAL PHASE
-          timerRef.current = setTimeout(() => {
-            startRevealPhase();
-          }, 350);
+          timerRef.current = setTimeout(startRevealPhase, 150);
           return;
         }
 
-        const target = targets[currentCardIndex % targets.length];
-        currentCardIndex++;
-        const currentNum = currentCardIndex;
+        const target = targets[tick % playerCount];
+        tick++;
+        dealt = Math.min(dealt + cardsPerTick, totalCards);
 
-        setTotalDealt(currentNum);
-        setFlyingCard({ id: currentNum, target: target.startsWith('top') ? 'top' : target });
+        setTotalDealt(dealt);
+        setFlyingCard({ id: tick, target: target.startsWith('top') ? 'top' : target });
         audio.dealCardSound();
-
-        // Increment seat counters as card arrives
-        if (target === 'bottom') {
-          setBottomDealtCount((prev) => Math.min(prev + 1, cardsPerHand));
-        } else if (target === 'left') {
-          setLeftDealtCount((prev) => Math.min(prev + 1, cardsPerHand));
-        } else if (target.startsWith('top')) {
-          setTopDealtCount((prev) => Math.min(prev + 1, cardsPerHand));
-        } else if (target === 'right') {
-          setRightDealtCount((prev) => Math.min(prev + 1, cardsPerHand));
-        }
-      }, 48);
-    }, 15200);
+      }, DEAL_TICK_MS);
+    }, SHUFFLE_MS);
 
     return () => {
       clearAllTimers();
@@ -229,8 +162,8 @@ export default function ShuffleDealingAnimation({
           timerRef.current = setTimeout(() => {
             setPhase('done');
             if (onComplete) onComplete();
-          }, 400);
-        }, 900);
+          }, FADE_OUT_MS);
+        }, REVEAL_HOLD_MS);
         return;
       }
 
@@ -238,7 +171,7 @@ export default function ShuffleDealingAnimation({
       audio.cardFlipSound(flippedIdx);
       setFlippedCards((prev) => new Set([...prev, flippedIdx]));
       cardIdx++;
-    }, 65); // 65ms per card flip cascade wave
+    }, Math.min(40, REVEAL_MS / cardsPerHand));
   };
 
   const handleSkip = () => {
@@ -247,12 +180,10 @@ export default function ShuffleDealingAnimation({
     setTimeout(() => {
       setPhase('done');
       if (onComplete) onComplete();
-    }, 150);
+    }, FADE_OUT_MS);
   };
 
   if (!isActive || phase === 'done') return null;
-
-  const currentRound = Math.min(Math.floor(totalDealt / playerCount) + 1, cardsPerHand);
 
   return (
     <div className={`dealing-fullscreen-overlay ${isFadingOut ? 'fade-out' : ''}`}>
@@ -310,85 +241,18 @@ export default function ShuffleDealingAnimation({
         <div className="dealing-center-stage">
           {phase === 'shuffle' && (
             <div className="shuffle-stage">
-              {/* STAGE A: TABLE WASH / SCRAMBLE (0s - 4s) */}
-              {shuffleSubStage === 'wash' && (
-                <div className="shuffle-wash-cluster">
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className="wash-card-particle"
-                      style={{
-                        '--wash-angle': `${i * 30}deg`,
-                        '--wash-radius': `${38 + (i % 3) * 16}px`,
-                        '--wash-delay': `${(i % 4) * 0.15}s`,
-                      }}
-                    />
-                  ))}
-                  <div className="center-deck-core wash-core">
-                    <Sparkles size={26} className="shuffle-sparkle-icon" />
-                    <span className="deck-thickness-badge">TABLE WASH</span>
-                    <span className="deck-sub-badge">{totalCards} KARTU</span>
-                  </div>
+              <div className="shuffle-riffle-cluster">
+                <div className="riffle-packet riffle-left">
+                  <div className="packet-card" />
                 </div>
-              )}
-
-              {/* STAGE B: RIFFLE 1 & ARCH BRIDGE (4s - 8s) */}
-              {shuffleSubStage === 'riffle1' && (
-                <div className="shuffle-riffle-cluster">
-                  <div className="riffle-packet riffle-left">
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                  </div>
-                  <div className="center-deck-core">
-                    <Sparkles size={24} className="shuffle-sparkle-icon" />
-                    <span className="deck-thickness-badge">RIFFLE & ARCH</span>
-                    <span className="deck-sub-badge">Tahap 2/4</span>
-                  </div>
-                  <div className="riffle-packet riffle-right">
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                  </div>
+                <div className="center-deck-core">
+                  <Sparkles size={26} className="shuffle-sparkle-icon" />
+                  <span className="deck-sub-badge">{totalCards} KARTU</span>
                 </div>
-              )}
-
-              {/* STAGE C: TRIPLE STRIP CUT & INTERLACE (8s - 11.5s) */}
-              {shuffleSubStage === 'cut' && (
-                <div className="shuffle-cut-cluster">
-                  <div className="cut-deck-packet cut-packet-1">
-                    <span className="cut-packet-tag">I</span>
-                  </div>
-                  <div className="cut-deck-packet cut-packet-2">
-                    <span className="cut-packet-tag">II</span>
-                  </div>
-                  <div className="cut-deck-packet cut-packet-3">
-                    <span className="cut-packet-tag">III</span>
-                  </div>
-                  <div className="cut-center-badge">
-                    <span>✂️ STRIP CUT</span>
-                  </div>
+                <div className="riffle-packet riffle-right">
+                  <div className="packet-card" />
                 </div>
-              )}
-
-              {/* STAGE D: FINAL FAST RIFFLE & BOX TAP (11.5s - 15.2s) */}
-              {shuffleSubStage === 'riffle2' && (
-                <div className="shuffle-riffle-cluster cluster-fast">
-                  <div className="riffle-packet riffle-left fast">
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                  </div>
-                  <div className="center-deck-core core-glow-gold">
-                    <Sparkles size={28} className="shuffle-sparkle-icon" />
-                    <span className="deck-thickness-badge">FINAL SQUARE</span>
-                    <span className="deck-sub-badge">SIAP MAIN</span>
-                  </div>
-                  <div className="riffle-packet riffle-right fast">
-                    <div className="packet-card" />
-                    <div className="packet-card" />
-                  </div>
-                </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -437,43 +301,19 @@ export default function ShuffleDealingAnimation({
         )}
       </div>
 
-      {/* STATUS BANNER WITH REALTIME 15S PROGRESS */}
+      {/* STATUS BANNER */}
       <div className="dealing-status-banner">
         <span className="status-pulse-dot" />
         <div className="status-banner-content">
           <div className="status-text-row">
             <span className="status-text">
-              {phase === 'shuffle' && (
-                shuffleSubStage === 'wash'
-                  ? `Tahap 1/4: Mengacak seluruh ${totalCards} kartu di meja (Scramble Wash)...`
-                  : shuffleSubStage === 'riffle1'
-                  ? `Tahap 2/4: Riffle Shuffle & Arch Bridge — Menyisipkan kartu secara bersilang...`
-                  : shuffleSubStage === 'cut'
-                  ? `Tahap 3/4: Triple Strip Cut — Memotong dan membalik segmen tumpukan kartu...`
-                  : `Tahap 4/4: Final Riffle & Box Tap — Dek teracak sempurna, siap dibagikan!`
-              )}
+              {phase === 'shuffle' && 'Mengocok kartu...'}
               {phase === 'dealing' &&
-                `Membagikan kartu tertutup satu per satu... Putaran ${currentRound}/${cardsPerHand} (${totalDealt}/${totalCards})`}
+                `Membagikan kartu... (${totalDealt}/${totalCards})`}
               {phase === 'revealing' &&
-                'Semua kartu tertutup terbagi! Membuka kartu tangan Anda...'}
+                'Membuka kartu Anda...'}
             </span>
-            {phase === 'shuffle' && (
-              <span className="status-countdown-tag">
-                ⏳ <strong>{shuffleSecondsLeft}s</strong>
-              </span>
-            )}
           </div>
-
-          {phase === 'shuffle' && (
-            <div className="shuffle-progress-track">
-              <div
-                className="shuffle-progress-fill"
-                style={{
-                  width: `${Math.min(100, Math.max(0, Math.round(((15.2 - shuffleSecondsLeft) / 15.2) * 100)))}%`,
-                }}
-              />
-            </div>
-          )}
         </div>
       </div>
 

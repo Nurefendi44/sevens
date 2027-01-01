@@ -187,7 +187,7 @@ export function chooseGame41BotMove(gameState, botId) {
 // ---------------------------------------------------------------------------
 // BIG TWO (CAPSA BANTING)
 // ---------------------------------------------------------------------------
-function combinations(arr, k, mustInclude = null) {
+export function combinations(arr, k, mustInclude = null) {
   const result = [];
   const pool = mustInclude ? arr.filter((c) => c !== mustInclude) : arr;
   const need = mustInclude ? k - 1 : k;
@@ -217,7 +217,7 @@ function groupByRank(hand) {
 }
 
 /** All valid combos of a given size, optionally containing a specific card */
-function generateCombos(hand, size, mustInclude = null) {
+export function generateCombos(hand, size, mustInclude = null) {
   const out = [];
   if (size === 1) {
     (mustInclude ? [mustInclude] : hand).forEach((c) => out.push(evaluateCombo([c])));
@@ -236,7 +236,7 @@ function generateCombos(hand, size, mustInclude = null) {
 }
 
 /** Picks the weakest combo from a list (using engine's own comparator) */
-function weakest(combos) {
+export function weakest(combos) {
   let best = null;
   for (const c of combos) {
     if (!best) best = c;
@@ -245,7 +245,7 @@ function weakest(combos) {
   return best;
 }
 
-function isTwo(card) {
+export function isTwo(card) {
   return getCardRank(card) === 15 || card.rank === 2;
 }
 
@@ -255,7 +255,7 @@ function isTwo(card) {
  * - Finishing with a 5-card combo (Straight, Flush, Full House, Four of a Kind, Straight Flush) containing a 2 is VALID!
  * - Leaving ONLY 1, 2, or 3 cards in hand that are all 2s -> will force finishing with Single/Pair/Triple 2 later and lose!
  */
-function isSuicidalRule1Move(hand, comboCards) {
+export function isSuicidalRule1Move(hand, comboCards) {
   const remaining = hand.filter(
     (c) => !comboCards.some((sc) => sc.id === c.id || (sc.rank === c.rank && sc.suit === c.suit))
   );
@@ -273,7 +273,7 @@ function isSuicidalRule1Move(hand, comboCards) {
 /**
  * Returns { action: 'play', cards } or { action: 'pass' }.
  */
-export function chooseBigTwoBotMove(gameState, botId) {
+export function chooseBigTwoBotMove(gameState, botId, opts = {}) {
   const hand = sortBigTwoCards(gameState.hands?.[botId] || []);
   if (hand.length === 0) return { action: 'pass' };
 
@@ -339,7 +339,7 @@ export function chooseBigTwoBotMove(gameState, botId) {
 
   const choice = weakest(safeBeating);
   // Save "2" cards early in the game unless we're close to finishing
-  if (choice.cards.some(isTwo) && hand.length > 6 && Math.random() < 0.5) {
+  if (choice.cards.some(isTwo) && hand.length > 6 && !opts.deterministic && Math.random() < 0.5) {
     return { action: 'pass' };
   }
   return { action: 'play', cards: choice.cards };

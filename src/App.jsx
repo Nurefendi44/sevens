@@ -9,6 +9,7 @@ import {
 } from './engine/gameEngine.js';
 import { GAME_STATUS } from './engine/constants.js';
 import { DEFAULT_CONFIG } from './engine/config.js';
+import { getShuffleMode, setShuffleMode } from './engine/shuffleMode.js';
 import { audio } from './services/audioService.js';
 import {
   multiplayerAdapter,
@@ -53,6 +54,12 @@ import TableBigTwo from './games/bigtwo/components/TableBigTwo.jsx';
 import GameOverBigTwoModal from './games/bigtwo/components/GameOverBigTwoModal.jsx';
 import RulesGuideBigTwoModal from './games/bigtwo/components/RulesGuideBigTwoModal.jsx';
 import BigTwoFirstTurnWheel from './games/bigtwo/components/BigTwoFirstTurnWheel.jsx';
+import BigTwoBotStyleModal from './games/bigtwo/components/BigTwoBotStyleModal.jsx';
+import {
+  recordHumanBigTwoDecision,
+  chooseStyledBigTwoMove,
+  isBigTwoMimicEnabled,
+} from './games/bigtwo/engine/bigtwoStyleLearner.js';
 import { initBigTwo, playComboBigTwo, passTurnBigTwo, setBotTakeoverBigTwo } from './games/bigtwo/engine/bigtwoEngine.js';
 
 import TableJengkes from './games/jengkes/components/TableJengkes.jsx';
@@ -116,6 +123,8 @@ import {
   Mic,
   MicOff,
   Radio,
+  Brain,
+  Shuffle,
 } from 'lucide-react';
 
 export default function App() {
@@ -293,6 +302,7 @@ export default function App() {
   // Modals
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
+  const [shuffleMode, setShuffleModeState] = useState(getShuffleMode);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   // Active Card Game: 'sevens' | 'game41' | 'bigtwo'
   const [activeGameType, setActiveGameType] = useState(() => {
@@ -377,6 +387,7 @@ export default function App() {
     return initBigTwo({ playerCount: 4 });
   });
   const [showRulesBigtwoModal, setShowRulesBigtwoModal] = useState(false);
+  const [showBotStyleModal, setShowBotStyleModal] = useState(false);
 
   // Remi Jengkes State (2-7 players)
   const [gameStateJengkes, setGameStateJengkes] = useState(() => {
@@ -1988,6 +1999,17 @@ export default function App() {
     }
   };
 
+  // Ganti mode kocokan (berlaku mulai pembagian kartu berikutnya)
+  const handleToggleShuffleMode = () => {
+    const next = setShuffleMode(shuffleMode === 'hand' ? 'random' : 'hand');
+    setShuffleModeState(next);
+    showToast(
+      next === 'hand'
+        ? 'Kocokan Tangan aktif mulai kocokan berikutnya: kartu lebih menggumpal.'
+        : 'Acak Penuh aktif mulai kocokan berikutnya.'
+    );
+  };
+
   // Save new configuration (Restricted to Host in Multiplayer)
   const handleSaveConfig = (newConfig) => {
     if (isMultiplayerMode && !isHost) {
@@ -2446,6 +2468,13 @@ export default function App() {
     const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
     const res = playComboBigTwo(currentState, actingPlayerId, selectedCards);
     if (res.success) {
+      if (gameMode === 'single' && !isCurrentBot) {
+        try {
+          recordHumanBigTwoDecision(currentState, actingPlayerId, selectedCards);
+        } catch (err) {
+          console.warn('[BigTwo Style] Gagal merekam langkah:', err);
+        }
+      }
       gameStateBigtwoRef.current = res.gameState;
       setGameStateBigtwo(res.gameState);
       if (res.gameState.lastAction) {
@@ -2477,6 +2506,13 @@ export default function App() {
     const actingPlayerId = isCurrentBot ? currentState?.currentPlayer : (isMultiplayerMode ? myPlayerIdRef.current : currentState?.currentPlayer);
     const res = passTurnBigTwo(currentState, actingPlayerId);
     if (res.success) {
+      if (gameMode === 'single' && !isCurrentBot) {
+        try {
+          recordHumanBigTwoDecision(currentState, actingPlayerId, null);
+        } catch (err) {
+          console.warn('[BigTwo Style] Gagal merekam pass:', err);
+        }
+      }
       gameStateBigtwoRef.current = res.gameState;
       setGameStateBigtwo(res.gameState);
       if (res.gameState.lastAction) {
@@ -3424,7 +3460,10 @@ export default function App() {
             setBotThinking(null);
             return;
           }
-          const move = chooseBigTwoBotMove(freshState, freshState?.currentPlayer);
+          const move =
+            gameMode === 'single' && isBigTwoMimicEnabled()
+              ? chooseStyledBigTwoMove(freshState, freshState?.currentPlayer)
+              : chooseBigTwoBotMove(freshState, freshState?.currentPlayer);
           setBotThinking(null);
           if (!move || move.action === 'pass') {
             handlePassBigTwo();
@@ -4053,6 +4092,7 @@ export default function App() {
     showRulesModal ||
     showRules41Modal ||
     showRulesBigtwoModal ||
+    showBotStyleModal ||
     showRulesJengkesModal ||
     showHistoryModal ||
     Boolean(bigTwoWheelPicker?.isOpen) ||
@@ -4300,6 +4340,28 @@ export default function App() {
             <BookOpen size={15} />
             <span>Aturan</span>
           </button>
+
+          {activeGameType === 'bigtwo' && (
+            <button
+              className="btn-header"
+              onClick={() => setShowBotStyleModal(true)}
+              title="Bot Meniru Saya — rekam & tiru gaya main Anda"
+            >
+              <Brain size={15} />
+              <span>Gaya Bot</span>
+            </button>
+          )}
+
+          {(!isMultiplayerMode || isHost) && (
+            <button
+              className="btn-header"
+              onClick={handleToggleShuffleMode}
+              title="Ganti mode kocokan: Acak Penuh atau Kocokan Tangan (berlaku mulai kocokan berikutnya)"
+            >
+              <Shuffle size={15} />
+              <span>Kocokan: {shuffleMode === 'hand' ? 'Tangan' : 'Acak'}</span>
+            </button>
+          )}
 
           {activeGameType === 'sevens' && (!isMultiplayerMode || isHost) && (
             <button
@@ -4806,6 +4868,9 @@ export default function App() {
           else setShowRulesModal(true);
         }}
         onOpenConfig={() => setShowConfigModal(true)}
+        shuffleMode={shuffleMode}
+        onToggleShuffleMode={!isMultiplayerMode || isHost ? handleToggleShuffleMode : null}
+        onOpenBotStyle={activeGameType === 'bigtwo' ? () => setShowBotStyleModal(true) : null}
         onOpenHistory={() => setShowHistoryModal(true)}
         onOpenScoreboard={() => setShowScoreboardModal(true)}
         onOpenChat={() => setIsChatOpen(true)}
@@ -4987,6 +5052,9 @@ export default function App() {
           isOpen={showRulesBigtwoModal}
           onClose={() => setShowRulesBigtwoModal(false)}
         />
+      )}
+      {showBotStyleModal && (
+        <BigTwoBotStyleModal onClose={() => setShowBotStyleModal(false)} />
       )}
       {showRulesJengkesModal && (
         <RulesGuideJengkesModal

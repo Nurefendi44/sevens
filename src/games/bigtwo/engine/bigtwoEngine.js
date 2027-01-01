@@ -3,7 +3,8 @@
  * Supports 2 to 6 players, Single Deck & Double Deck modes.
  */
 
-import { createDeck, shuffleDeck } from '../../../engine/deck.js';
+import { createDeck } from '../../../engine/deck.js';
+import { shuffleForDeal } from '../../../engine/shuffleMode.js';
 import {
   GAME_STATUS_BIGTWO,
   BIGTWO_RANK_VALUES,
@@ -76,13 +77,13 @@ export function initBigTwo(configOverrides = {}, customPlayers = null) {
   // Create Deck
   let fullDeck = [];
   if (config.deckMode === 'double' && playerCount > 4) {
-    // 2 Decks (104 cards): pre-shuffle each deck independently first to scatter factory order, then combine and multi-pass shuffle
-    const deck1 = shuffleDeck(createDeck().map((c) => ({ ...c, id: `${c.id}_d1` })), 3);
-    const deck2 = shuffleDeck(createDeck().map((c) => ({ ...c, id: `${c.id}_d2` })), 3);
-    fullDeck = shuffleDeck([...deck1, ...deck2], 5);
+    // 2 Decks (104 cards)
+    const deck1 = createDeck().map((c) => ({ ...c, id: `${c.id}_d1` }));
+    const deck2 = createDeck().map((c) => ({ ...c, id: `${c.id}_d2` }));
+    fullDeck = shuffleForDeal([...deck1, ...deck2], players.length);
   } else {
     // 1 Deck (52 cards)
-    fullDeck = shuffleDeck(createDeck(), 5);
+    fullDeck = shuffleForDeal(createDeck(), players.length);
   }
 
   // Deal cards to each player round-robin until deck is completely exhausted (kartu dibagi habis)

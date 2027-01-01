@@ -26,6 +26,8 @@ import {
   Mic,
   MicOff,
   Radio,
+  Brain,
+  Shuffle,
 } from 'lucide-react';
 import AvatarDisplay from './AvatarDisplay.jsx';
 
@@ -46,6 +48,9 @@ export default function MobileNavDrawer({
   onOpenConfig,
   onOpenHistory,
   onOpenScoreboard,
+  onOpenBotStyle = null,
+  shuffleMode = 'random',
+  onToggleShuffleMode = null,
   onOpenChat,
   onOpenReactions,
   onOpenSoundboard = null,
@@ -253,6 +258,42 @@ export default function MobileNavDrawer({
               <div className="menu-item-text">
                 <span>Scoreboard & Peringkat</span>
                 <small>Akumulasi poin & riwayat kemenangan</small>
+              </div>
+            </button>
+          )}
+
+          {/* Mode Kocokan */}
+          {onToggleShuffleMode && (
+            <button className="mobile-menu-item" onClick={onToggleShuffleMode}>
+              <div className="menu-item-icon">
+                <Shuffle size={18} color="#fbbf24" />
+              </div>
+              <div className="menu-item-text">
+                <span>Kocokan: {shuffleMode === 'hand' ? 'Tangan' : 'Acak Penuh'}</span>
+                <small>
+                  {shuffleMode === 'hand'
+                    ? 'Kartu lebih menggumpal, seperti dikocok tangan'
+                    : 'Semua kartu teracak merata'}
+                </small>
+              </div>
+            </button>
+          )}
+
+          {/* Bot Meniru Saya (Big Two) */}
+          {onOpenBotStyle && (
+            <button
+              className="mobile-menu-item"
+              onClick={() => {
+                onOpenBotStyle();
+                onClose();
+              }}
+            >
+              <div className="menu-item-icon">
+                <Brain size={18} color="#a78bfa" />
+              </div>
+              <div className="menu-item-text">
+                <span>Gaya Bot (Meniru Saya)</span>
+                <small>Rekam gaya main Anda & jadikan bot berpikir seperti Anda</small>
               </div>
             </button>
           )}

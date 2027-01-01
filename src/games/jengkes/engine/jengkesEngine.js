@@ -6,6 +6,7 @@
  */
 
 import { createDeck, shuffleDeck } from '../../../engine/deck.js';
+import { shuffleForDeal } from '../../../engine/shuffleMode.js';
 import {
   GAME_STATUS_JENGKES,
   TURN_PHASE_JENGKES,
@@ -704,12 +705,13 @@ export function initJengkes(configOverrides = {}, customPlayers = null) {
     isJoker: true,
   };
 
-  const fullDeck = shuffleDeck(
+  const fullDeck = shuffleForDeal(
     baseDeck.map((card) => ({
       ...card,
       isJoker: card.rank === jokerIndicatorCard.rank,
     })),
-    3
+    players.length,
+    config.initialHandSize
   );
 
   const hands = {};

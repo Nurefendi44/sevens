@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node src/engine/engineTest.js && node src/engine/engineRule6Test.js"
+    "test": "node src/engine/engineTest.js && node src/engine/engineRule6Test.js && node src/engine/shuffleModeTest.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",

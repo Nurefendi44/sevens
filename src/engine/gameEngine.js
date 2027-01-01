@@ -6,6 +6,7 @@
 
 import { SUITS, GAME_STATUS, ACTION_TYPES } from './constants.js';
 import { createDeck, shuffleDeck, dealCards, cardEquals, sortHand } from './deck.js';
+import { shuffleForDeal } from './shuffleMode.js';
 import { findStartingPlayer, getValidMoves, canPlayCard, canCloseCard, checkFault } from './rules.js';
 import { calculateScore, determineWinners } from './scoring.js';
 import { createConfig } from './config.js';
@@ -79,7 +80,7 @@ export function initGame(configOverrides = {}, customPlayers = null) {
     firstMoveMade = true;
   }
 
-  const shuffledDeck = shuffleDeck(deck);
+  const shuffledDeck = shuffleForDeal(deck, players.length);
   const playerIds = players.map(p => p.id);
   const hands = dealCards(shuffledDeck, playerIds);
 
