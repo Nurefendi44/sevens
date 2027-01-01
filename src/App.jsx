@@ -57,6 +57,7 @@ import BigTwoFirstTurnWheel from './games/bigtwo/components/BigTwoFirstTurnWheel
 import BigTwoBotStyleModal from './games/bigtwo/components/BigTwoBotStyleModal.jsx';
 import {
   recordHumanBigTwoDecision,
+  finalizeRoundStyleLearning,
   chooseStyledBigTwoMove,
   isBigTwoMimicEnabled,
 } from './games/bigtwo/engine/bigtwoStyleLearner.js';
@@ -2483,6 +2484,13 @@ export default function App() {
       audio.playCardSound();
       if (res.gameState.gameStatus === 'GAME_OVER') {
         audio.victorySound();
+        if (gameMode === 'single') {
+          try {
+            finalizeRoundStyleLearning(res.gameState, SINGLE_HUMAN_ID);
+          } catch (err) {
+            console.warn('[BigTwo Style] Gagal finalisasi ronde:', err);
+          }
+        }
       }
       if (isMultiplayerMode && currentRoomRef.current?.code) {
         const delta = {

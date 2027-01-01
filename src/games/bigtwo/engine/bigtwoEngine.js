@@ -86,30 +86,17 @@ export function initBigTwo(configOverrides = {}, customPlayers = null) {
     fullDeck = shuffleForDeal(createDeck(), players.length);
   }
 
-  // Deal cards to each player round-robin until deck is completely exhausted (kartu dibagi habis)
-  // Single Deck (52 cards): 2p = 26 cards each, 3p = 18/17/17 cards, 4p = 13 cards each, etc.
-  // Double Deck (104 cards): 2p = 52 cards each, 4p = 26 cards each, etc.
+  // Deal cards naturally round-robin until deck is completely exhausted (kartu dibagi habis).
+  // In Double Deck mode, twin identical cards in hand (e.g. two 4♣) are natural and allowed.
   const hands = {};
   players.forEach((p) => {
     hands[p.id] = [];
   });
 
-  const availableDeck = [...fullDeck];
-  while (availableDeck.length > 0) {
-    for (const p of players) {
-      if (availableDeck.length === 0) break;
-
-      // In Double Deck mode, ensure no player holds twin identical cards in their hand
-      const existingKeys = new Set(hands[p.id].map((c) => `${c.suit}-${c.rank}`));
-      const nonTwinIndex = availableDeck.findIndex((c) => !existingKeys.has(`${c.suit}-${c.rank}`));
-
-      if (nonTwinIndex !== -1) {
-        hands[p.id].push(availableDeck.splice(nonTwinIndex, 1)[0]);
-      } else {
-        hands[p.id].push(availableDeck.pop());
-      }
-    }
-  }
+  fullDeck.forEach((card, idx) => {
+    const p = players[idx % players.length];
+    hands[p.id].push(card);
+  });
 
   // Sort each player's hand by Big Two rank (3..2)
   players.forEach((p) => {

@@ -94,8 +94,9 @@ export default function BigTwoBotStyleModal({ onClose }) {
             <div style={{ flex: '1 1 260px' }}>
               <h4 style={{ color: '#c4b5fd', fontWeight: 700, margin: '0 0 4px 0' }}>Bot Meniru Saya</h4>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-                Jika aktif, semua bot pada mode <strong>Main Lawan Bot</strong> akan memilih langkah dengan cara berpikir
-                yang dipelajari dari gaya main Anda.
+                Jika aktif, bot pada mode <strong>Main Lawan Bot</strong> meniru preferensi gaya Anda dan
+                mengoptimalkannya dengan analisis sisa tangan, card counting, serta strategi akhir ronde agar
+                tidak mudah tersangkut.
               </p>
             </div>
             <button
@@ -151,10 +152,24 @@ export default function BigTwoBotStyleModal({ onClose }) {
               </div>
             </div>
             <p style={{ margin: '8px 0 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Perekaman hanya berjalan saat Anda bermain di mode <strong>Main Lawan Bot</strong>. Semakin banyak bermain,
-              semakin mirip bot dengan Anda (disarankan minimal ±60 langkah). Data tersimpan hanya di perangkat ini.
+              Perekaman berjalan otomatis saat Anda bermain di mode <strong>Main Lawan Bot</strong> ({summary.roundsRecorded} ronde selesai,{' '}
+              {summary.winsRecorded}× Juara 1). Ronde kemenangan mendapat bobot belajar lebih tinggi.
             </p>
           </div>
+
+          {/* Analisis & Optimasi Bot */}
+          {summary.insights?.length > 0 && (
+            <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(52, 211, 153, 0.25)', padding: '12px 16px', borderRadius: '10px' }}>
+              <h4 style={{ color: '#34d399', fontWeight: 700, margin: '0 0 6px 0' }}>
+                Analisis &amp; Optimasi Cerdas Bot
+              </h4>
+              <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8rem', color: '#cbd5e1' }}>
+                {summary.insights.map((txt, idx) => (
+                  <li key={idx}>{txt}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Tendencies */}
           <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>

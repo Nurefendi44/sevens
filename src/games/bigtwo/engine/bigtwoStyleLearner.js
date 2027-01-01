@@ -1,14 +1,10 @@
 /**
- * BIG TWO STYLE LEARNER ("Bot Meniru Saya")
+ * BIG TWO STYLE-GUIDED TACTICAL AI ("Bot Meniru + Dioptimalkan")
  *
- * Merekam setiap keputusan pemain manusia (main kombinasi / pass) pada mode Lawan Bot,
- * lalu mempelajari preferensinya memakai model linear "conditional logit" (imitation learning
- * ringan yang berjalan sepenuhnya di browser). Bot kemudian menilai semua langkah sah dengan
- * bobot yang sama sehingga cara berpikirnya mendekati gaya bermain pemain.
- *
- * - Data disimpan di localStorage (perangkat ini saja).
- * - Aturan permainan tetap ditegakkan oleh engine; learner hanya memilih di antara langkah sah
- *   dan tetap menghindari langkah "bunuh diri" (aturan kartu 2 terakhir).
+ * Merekam keputusan pemain manusia pada mode Lawan Bot, menganalisis kebiasaan & hasil
+ * akhirnya (Outcome-Weighted Learning), lalu menggabungkan preferensi gaya pemain dengan
+ * kecerdasan taktis (Hand Decomposition Lookahead, Card Counting / Boss Card, dan Endgame Urgency)
+ * agar bot bermain jauh lebih pintar meski memegang kartu jelek sekalipun.
  */
 
 import {
@@ -17,7 +13,13 @@ import {
   isTwo,
   chooseBigTwoBotMove,
 } from '../../../engine/botAI.js';
-import { evaluateCombo, canBeatCombo, sortBigTwoCards, getCardRank, getCardSuitValue } from './handEvaluator.js';
+import {
+  evaluateCombo,
+  canBeatCombo,
+  sortBigTwoCards,
+  getCardRank,
+  getCardSuitValue,
+} from './handEvaluator.js';
 
 export const BIGTWO_STYLE_STORAGE_KEY = 'bigtwo_style_model_v1';
 export const BIGTWO_MIMIC_TOGGLE_KEY = 'bigtwo_bot_mimic_enabled';
@@ -43,20 +45,23 @@ export const STYLE_FEATURES = [
 
 const FEATURE_COUNT = STYLE_FEATURES.length;
 const BASELINE_IDX = STYLE_FEATURES.indexOf('baselineMatch');
-const LEARNING_RATE = 0.18;
-const L2 = 0.002;
+const LEARNING_RATE = 0.16;
+const L2 = 0.0025;
 const RECENT_WINDOW = 40;
+
+// Buffer keputusan dalam 1 ronde agar bisa dibobot berdasarkan hasil akhir (Juara 1..N)
+let roundBufferMatchId = null;
+let roundDecisionBuffer = [];
 
 function initialWeights() {
   const w = new Array(FEATURE_COUNT).fill(0);
-  // Sebelum belajar, bot berperilaku seperti bot standar
-  w[BASELINE_IDX] = 2.5;
+  w[BASELINE_IDX] = 1.5;
   return w;
 }
 
 export function createEmptyStyleModel() {
   return {
-    version: 1,
+    version: 2,
     weights: { lead: initialWeights(), respond: initialWeights() },
     stats: {
       totalDecisions: 0,
@@ -69,7 +74,10 @@ export function createEmptyStyleModel() {
       twosPlayedEarly: 0,
       strongPlays: 0,
       weakPlays: 0,
+      breaksGroupCount: 0,
       baselineAgreement: 0,
+      roundsRecorded: 0,
+      winsRecorded: 0,
       recentPredictions: [],
     },
     updatedAt: null,
@@ -91,7 +99,9 @@ export function loadStyleModel() {
     const parsed = JSON.parse(raw);
     const base = createEmptyStyleModel();
     const fixWeights = (arr) =>
-      Array.isArray(arr) && arr.length === FEATURE_COUNT ? arr.map((x) => Number(x) || 0) : initialWeights();
+      Array.isArray(arr) && arr.length === FEATURE_COUNT
+        ? arr.map((x) => Number(x) || 0)
+        : initialWeights();
     return {
       ...base,
       ...parsed,
@@ -102,8 +112,13 @@ export function loadStyleModel() {
       stats: {
         ...base.stats,
         ...(parsed?.stats || {}),
-        leadSizeCounts: { ...base.stats.leadSizeCounts, ...(parsed?.stats?.leadSizeCounts || {}) },
-        recentPredictions: Array.isArray(parsed?.stats?.recentPredictions) ? parsed.stats.recentPredictions : [],
+        leadSizeCounts: {
+          ...base.stats.leadSizeCounts,
+          ...(parsed?.stats?.leadSizeCounts || {}),
+        },
+        recentPredictions: Array.isArray(parsed?.stats?.recentPredictions)
+          ? parsed.stats.recentPredictions
+          : [],
       },
     };
   } catch {
@@ -121,6 +136,8 @@ export function saveStyleModel(model) {
 }
 
 export function resetStyleModel() {
+  roundBufferMatchId = null;
+  roundDecisionBuffer = [];
   const fresh = createEmptyStyleModel();
   saveStyleModel(fresh);
   return fresh;
@@ -137,10 +154,10 @@ export function setBigTwoMimicEnabled(enabled) {
 }
 
 // ---------------------------------------------------------------------------
-// Candidate generation & features
+// Candidate generation, Hand Decomposition & Card Counting
 // ---------------------------------------------------------------------------
-const cardKey = (c) => `${c.rank}_${c.suit}`;
-const comboKey = (cards = []) => cards.map(cardKey).sort().join('|');
+const cardKey = (c) => c?.id || `${c.rank}_${c.suit}`;
+const comboKey = (cards = []) => cards.map((c) => `${c.rank}_${c.suit}`).sort().join('|');
 
 function comboStrength(combo) {
   const cards = combo.cards || [];
@@ -155,8 +172,121 @@ function comboStrength(combo) {
 }
 
 /**
+ * Mengurai sisa kartu di tangan menjadi kombinasi optimal (5-kartu, Triple, Pair, Single)
+ * untuk memperkirakan berapa giliran minimum untuk habis & berapa banyak kartu mati (deadwood).
+ */
+export function evaluateHandStructure(cards = []) {
+  if (!cards || cards.length === 0) {
+    return {
+      turnsToEmpty: 0,
+      fiveCardCount: 0,
+      tripleCount: 0,
+      pairCount: 0,
+      singleCount: 0,
+      deadwoodCount: 0,
+      highControlCount: 0,
+    };
+  }
+
+  let pool = sortBigTwoCards(cards);
+  let fiveCardCount = 0;
+
+  // Ambil kombinasi 5 kartu terbaik yang tidak saling tumpang tindih (maks 2 kali untuk <=13 kartu)
+  for (let pass = 0; pass < 2 && pool.length >= 5; pass++) {
+    const fives = generateCombos(pool, 5);
+    if (fives.length === 0) break;
+    fives.sort((a, b) => comboStrength(b) - comboStrength(a));
+    const bestFive = fives[0];
+    const used = new Set(bestFive.cards.map(cardKey));
+    pool = pool.filter((c) => !used.has(cardKey(c)));
+    fiveCardCount += 1;
+  }
+
+  const byRank = {};
+  pool.forEach((c) => {
+    const r = getCardRank(c);
+    (byRank[r] = byRank[r] || []).push(c);
+  });
+
+  let tripleCount = 0;
+  let pairCount = 0;
+  let singleCount = 0;
+  let deadwoodCount = 0;
+  let highControlCount = 0;
+
+  Object.entries(byRank).forEach(([rankStr, grp]) => {
+    const r = Number(rankStr);
+    if (r >= 14) highControlCount += grp.length;
+    if (grp.length >= 3) {
+      tripleCount += 1;
+      const rem = grp.length - 3;
+      if (rem === 2) pairCount += 1;
+      else if (rem === 1) {
+        singleCount += 1;
+        if (r < 14) deadwoodCount += 1;
+      }
+    } else if (grp.length === 2) {
+      pairCount += 1;
+    } else if (grp.length === 1) {
+      singleCount += 1;
+      if (r < 14) deadwoodCount += 1;
+    }
+  });
+
+  return {
+    turnsToEmpty: fiveCardCount + tripleCount + pairCount + singleCount,
+    fiveCardCount,
+    tripleCount,
+    pairCount,
+    singleCount,
+    deadwoodCount,
+    highControlCount,
+  };
+}
+
+/**
+ * Card Counting: cek apakah kombinasi Single/Pair adalah kartu tertinggi yang tersisa di permainan
+ * (tidak ada kartu lawan yang belum keluar yang bisa mengalahkannya).
+ */
+function isBossMove(gameState, playerId, cards = []) {
+  if (!gameState?.hands || !cards.length) return false;
+  const otherCards = [];
+  Object.entries(gameState.hands).forEach(([pid, h]) => {
+    if (pid !== playerId && Array.isArray(h)) otherCards.push(...h);
+  });
+  if (otherCards.length === 0) return true;
+
+  if (cards.length === 1) {
+    const c = cards[0];
+    const r = getCardRank(c);
+    const s = getCardSuitValue(c);
+    return !otherCards.some(
+      (o) => getCardRank(o) > r || (getCardRank(o) === r && getCardSuitValue(o) > s)
+    );
+  }
+
+  if (cards.length === 2) {
+    const r = getCardRank(cards[0]);
+    const maxS = Math.max(...cards.map(getCardSuitValue));
+    const oppByRank = {};
+    otherCards.forEach((o) => {
+      const or = getCardRank(o);
+      (oppByRank[or] = oppByRank[or] || []).push(getCardSuitValue(o));
+    });
+    for (const [orStr, suits] of Object.entries(oppByRank)) {
+      const or = Number(orStr);
+      if (suits.length < 2) continue;
+      if (or > r) return false;
+      if (or === r && Math.max(...suits) > maxS) return false;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Returns the decision context and all legal candidates for `playerId`.
- * Each candidate: { isPass, cards, combo, strength, suicidal }
  */
 export function buildDecisionContext(gameState, playerId) {
   const hand = sortBigTwoCards(gameState?.hands?.[playerId] || []);
@@ -164,17 +294,26 @@ export function buildDecisionContext(gameState, playerId) {
   const isFreeTurn = !tableCombo || !gameState?.currentTrick?.cards?.length;
 
   let anchor = null;
-  if (isFreeTurn && gameState?.isFirstPlayOfGame && gameState?.config?.starterCardMandatory && gameState?.lowestCard) {
+  if (
+    isFreeTurn &&
+    gameState?.isFirstPlayOfGame &&
+    gameState?.config?.starterCardMandatory &&
+    gameState?.lowestCard
+  ) {
     anchor =
       hand.find(
-        (c) => getCardRank(c) === getCardRank(gameState.lowestCard) && c.suit === gameState.lowestCard.suit
+        (c) =>
+          getCardRank(c) === getCardRank(gameState.lowestCard) &&
+          c.suit === gameState.lowestCard.suit
       ) || null;
   }
 
   const candidates = [];
   if (isFreeTurn) {
     for (const size of [1, 2, 3, 5]) {
-      generateCombos(hand, size, anchor).forEach((combo) => candidates.push({ isPass: false, cards: combo.cards, combo }));
+      generateCombos(hand, size, anchor).forEach((combo) =>
+        candidates.push({ isPass: false, cards: combo.cards, combo })
+      );
     }
   } else {
     const size = gameState.currentTrick.cards.length;
@@ -190,7 +329,6 @@ export function buildDecisionContext(gameState, playerId) {
     c.suicidal = isSuicidalRule1Move(hand, c.cards);
   });
 
-  // Percentile strength per size group
   const bySize = {};
   playable.forEach((c) => {
     (bySize[c.cards.length] = bySize[c.cards.length] || []).push(c);
@@ -236,6 +374,20 @@ function rankGroups(hand) {
   return map;
 }
 
+function countBrokenCards(hand, playedCards) {
+  const groups = rankGroups(hand);
+  const playedPerRank = {};
+  playedCards.forEach((c) => {
+    const r = getCardRank(c);
+    playedPerRank[r] = (playedPerRank[r] || 0) + 1;
+  });
+  let broken = 0;
+  Object.entries(playedPerRank).forEach(([r, n]) => {
+    if ((groups[r] || 0) > n && (groups[r] || 0) >= 2) broken += n;
+  });
+  return broken;
+}
+
 export function featurize(ctx, cand) {
   const f = new Array(FEATURE_COUNT).fill(0);
   const handLen = ctx.hand.length || 1;
@@ -260,18 +412,7 @@ export function featurize(ctx, cand) {
   const twos = cand.cards.filter(isTwo).length;
   f[6] = Math.min(1, twos / 2);
   f[7] = cand.cards.reduce((s, c) => s + (getCardRank(c) - 3) / 12, 0) / size;
-
-  const groups = rankGroups(ctx.hand);
-  const playedPerRank = {};
-  cand.cards.forEach((c) => {
-    const r = getCardRank(c);
-    playedPerRank[r] = (playedPerRank[r] || 0) + 1;
-  });
-  let broken = 0;
-  Object.entries(playedPerRank).forEach(([r, n]) => {
-    if ((groups[r] || 0) > n && (groups[r] || 0) >= 2) broken += n;
-  });
-  f[8] = broken / size;
+  f[8] = countBrokenCards(ctx.hand, cand.cards) / size;
 
   const left = handLen - size;
   f[9] = left / 13;
@@ -292,18 +433,30 @@ function softmax(scores) {
 }
 
 // ---------------------------------------------------------------------------
-// Recording (training) the human decision
+// Recording & Outcome-Weighted Learning
 // ---------------------------------------------------------------------------
+function applyGradientStep(w, feats, chosenIdx, lr) {
+  const scores = feats.map((f) => dot(w, f));
+  const probs = softmax(scores);
+  const expected = new Array(FEATURE_COUNT).fill(0);
+  feats.forEach((f, i) => f.forEach((v, j) => (expected[j] += probs[i] * v)));
+  const chosenF = feats[chosenIdx];
+  for (let j = 0; j < FEATURE_COUNT; j++) {
+    w[j] += lr * (chosenF[j] - expected[j]) - L2 * Math.abs(lr) * w[j];
+  }
+}
+
 /**
- * Records a human Big Two decision and performs one online learning step.
- * @param {object} gameState  State BEFORE the move was applied
- * @param {string} playerId   Human player id
- * @param {Array|null} playedCards  Cards played, or null/[] for PASS
- * @returns {object|null} Updated model
+ * Merekam keputusan manusia dan menyimpannya ke buffer ronde untuk pembobotan hasil akhir.
  */
 export function recordHumanBigTwoDecision(gameState, playerId, playedCards = null, modelIn = null) {
   const hand = gameState?.hands?.[playerId] || [];
   if (!gameState || hand.length === 0) return null;
+
+  if (gameState.matchId && roundBufferMatchId !== gameState.matchId) {
+    roundBufferMatchId = gameState.matchId;
+    roundDecisionBuffer = [];
+  }
 
   const ctx = buildDecisionContext(gameState, playerId);
   const isPass = !playedCards || playedCards.length === 0;
@@ -328,31 +481,28 @@ export function recordHumanBigTwoDecision(gameState, playerId, playedCards = nul
     }
     chosenIdx = candidates.length - 1;
   }
-  if (candidates.length < 2) return null; // No real choice to learn from
+  if (candidates.length < 2) return null;
 
   const model = modelIn || loadStyleModel();
   const w = model.weights[ctx.mode];
   const feats = candidates.map((c) => featurize(ctx, c));
-  const scores = feats.map((f) => dot(w, f));
-  const probs = softmax(scores);
 
-  // Track prediction accuracy (was the model already able to guess the human's move?)
   let predictedIdx = 0;
+  const scores = feats.map((f) => dot(w, f));
   scores.forEach((s, i) => {
     if (s > scores[predictedIdx]) predictedIdx = i;
   });
+
   const stats = model.stats;
-  stats.recentPredictions = [...(stats.recentPredictions || []), predictedIdx === chosenIdx ? 1 : 0].slice(-RECENT_WINDOW);
+  stats.recentPredictions = [
+    ...(stats.recentPredictions || []),
+    predictedIdx === chosenIdx ? 1 : 0,
+  ].slice(-RECENT_WINDOW);
 
-  // Gradient step: w += lr * (f_chosen - E_p[f]) - l2 * w
-  const expected = new Array(FEATURE_COUNT).fill(0);
-  feats.forEach((f, i) => f.forEach((v, j) => (expected[j] += probs[i] * v)));
-  const chosenF = feats[chosenIdx];
-  for (let j = 0; j < FEATURE_COUNT; j++) {
-    w[j] += LEARNING_RATE * (chosenF[j] - expected[j]) - L2 * w[j];
-  }
+  // Update ringan langsung, sisanya diperkuat sesuai hasil ronde di finalizeRoundStyleLearning
+  applyGradientStep(w, feats, chosenIdx, LEARNING_RATE * 0.45);
+  roundDecisionBuffer.push({ mode: ctx.mode, feats, chosenIdx });
 
-  // Descriptive stats for the profile panel
   stats.totalDecisions += 1;
   if (ctx.mode === 'lead') {
     stats.leadCount += 1;
@@ -371,6 +521,9 @@ export function recordHumanBigTwoDecision(gameState, playerId, playedCards = nul
     const twos = playedCards.filter(isTwo).length;
     stats.twosPlayed += twos;
     if (twos > 0 && hand.length > 8) stats.twosPlayedEarly += 1;
+    if (countBrokenCards(ctx.hand, playedCards) > 0) {
+      stats.breaksGroupCount = (stats.breaksGroupCount || 0) + 1;
+    }
     const rel = candidates[chosenIdx].relStrength ?? 0.5;
     if (rel >= 0.66) stats.strongPlays += 1;
     else if (rel <= 0.33) stats.weakPlays += 1;
@@ -382,12 +535,146 @@ export function recordHumanBigTwoDecision(gameState, playerId, playedCards = nul
   return model;
 }
 
-// ---------------------------------------------------------------------------
-// Bot decision using the learned style
-// ---------------------------------------------------------------------------
 /**
- * Chooses a Big Two move that imitates the recorded human style.
- * Returns { action: 'play', cards } or { action: 'pass' } (same shape as chooseBigTwoBotMove).
+ * Dipanggil saat ronde Big Two selesai (GAME_OVER) untuk memperkuat pola dari ronde yang menang
+ * dan mengurangi pengaruh pola dari ronde yang kalah/tersangkut.
+ */
+export function finalizeRoundStyleLearning(gameState, playerId, modelIn = null) {
+  if (!gameState || gameState.gameStatus !== 'GAME_OVER') return null;
+  const rankings = gameState.rankings || [];
+  const entry = rankings.find((r) => r.id === playerId);
+  if (!entry) return null;
+
+  const model = modelIn || loadStyleModel();
+  const totalPlayers = rankings.length || 4;
+  const rank = entry.rank || totalPlayers;
+
+  // Outcome multiplier: Juara 1 diperkuat, Peringkat bawah tidak diperkuat
+  let mult = 0;
+  if (rank === 1) mult = 0.85;
+  else if (rank === 2) mult = 0.35;
+  else if (rank >= totalPlayers) mult = -0.15;
+
+  if (mult !== 0 && roundDecisionBuffer.length > 0) {
+    for (const item of roundDecisionBuffer) {
+      const w = model.weights[item.mode];
+      applyGradientStep(w, item.feats, item.chosenIdx, LEARNING_RATE * mult);
+    }
+  }
+
+  model.stats.roundsRecorded = (model.stats.roundsRecorded || 0) + 1;
+  if (rank === 1) model.stats.winsRecorded = (model.stats.winsRecorded || 0) + 1;
+  model.updatedAt = new Date().toISOString();
+  saveStyleModel(model);
+
+  roundDecisionBuffer = [];
+  roundBufferMatchId = null;
+  return model;
+}
+
+// ---------------------------------------------------------------------------
+// Style-Guided Tactical AI Decision
+// ---------------------------------------------------------------------------
+function scoreTacticalMove(ctx, cand, baseStruct, gameState, playerId) {
+  if (cand.suicidal) return -10000;
+
+  const handLen = ctx.hand.length;
+  const minOpp = ctx.minOpp;
+
+  if (cand.isPass) {
+    let passScore = 0;
+    if (minOpp === 1) passScore -= 90;
+    else if (minOpp === 2) passScore -= 60;
+    else if (minOpp === 3) passScore -= 38;
+    else if (minOpp === 4) passScore -= 20;
+    else if (handLen >= 8 && baseStruct.turnsToEmpty >= 5) passScore -= 6;
+    else passScore += 2;
+    return passScore;
+  }
+
+  const playedSet = new Set(cand.cards.map(cardKey));
+  const remaining = ctx.hand.filter((c) => !playedSet.has(cardKey(c)));
+  if (remaining.length === 0) return 2000; // Langsung menang!
+
+  const remStruct = evaluateHandStructure(remaining);
+  const turnsSaved = baseStruct.turnsToEmpty - remStruct.turnsToEmpty;
+  const deadwoodSaved = baseStruct.deadwoodCount - remStruct.deadwoodCount;
+  const broken = countBrokenCards(ctx.hand, cand.cards);
+  const twosCount = cand.cards.filter(isTwo).length;
+  const avgRankNorm =
+    cand.cards.reduce((s, c) => s + (getCardRank(c) - 3) / 12, 0) / cand.cards.length;
+  const boss = isBossMove(gameState, playerId, cand.cards);
+
+  let score = 0;
+  // 1. Evaluasi struktur sisa tangan (inti pencegahan kartu tersangkut!)
+  score += turnsSaved * 18;
+  score += deadwoodSaved * 7;
+
+  // Bonus besar jika setelah langkah ini hanya butuh 1 giliran lagi untuk habis!
+  if (remStruct.turnsToEmpty === 1) score += 65;
+  else if (remStruct.turnsToEmpty === 2) score += 22;
+
+  // Penalti memecah Pair/Triple kecuali mendesak, tinggal 1 giliran, atau jadi langkah Boss
+  if (broken > 0 && minOpp > 3 && !boss && remStruct.turnsToEmpty > 1) {
+    score -= broken * 14;
+  }
+
+  if (ctx.isFreeTurn) {
+    // 2. Giliran Bebas (Lead): prioritaskan buang kombinasi besar (5-kartu/Triple/Pair) agar cepat habis
+    const sizeBonus = { 1: 0, 2: 12, 3: 18, 5: 26 };
+    score += sizeBonus[cand.cards.length] || 0;
+
+    // Jika sisa hanya 1 giliran lagi dan langkah ini adalah Boss Move, ambil kontrol & menang!
+    if (remStruct.turnsToEmpty === 1 && boss) {
+      score += 55;
+    } else {
+      // Utamakan keluarkan kartu/kombinasi lemah dulu agar kartu kontrol tetap terjaga
+      score -= (cand.relStrength || 0) * 14;
+      score += (1 - avgRankNorm) * 8;
+    }
+
+    // Jangan buang kartu 2 di giliran bebas jika kartu masih > 2 (kecuali 5-kartu!)
+    if (twosCount > 0 && cand.cards.length <= 3 && remaining.length >= 2 && remStruct.turnsToEmpty > 1) {
+      score -= 28;
+    }
+
+    // Jika sisa kartu tinggal 2-3 dan punya kartu 2 + bukan-2, buang kartu 2 dulu agar tidak bunuh diri
+    if (twosCount > 0 && remaining.length <= 2 && remaining.every((c) => !isTwo(c))) {
+      score += 30;
+    }
+
+    // Endgame Lead: jika ada lawan tinggal 1-2 kartu, JANGAN lempar single rendah yang gampang dimakan
+    if (minOpp === 1 && cand.cards.length === 1) {
+      if (boss || getCardRank(cand.cards[0]) >= 14) score += 24;
+      else if (getCardRank(cand.cards[0]) < 12) score -= 38;
+    } else if (minOpp <= 2 && cand.cards.length === 2 && (cand.relStrength || 0) < 0.3) {
+      score -= 14;
+    }
+  } else {
+    // 3. Merespons meja lawan (Respond)
+    score -= (cand.relStrength || 0) * 14;
+
+    // Jika pegang Boss Card dan sisa giliran sedikit atau lawan kritis, rebut kontrol untuk menang!
+    if (boss) {
+      if (remStruct.turnsToEmpty <= 2 || minOpp <= 4) score += 28;
+      else if (baseStruct.turnsToEmpty >= 5 && remStruct.deadwoodCount >= 2) score += 10;
+    }
+
+    // Hemat kartu 2 di awal permainan jika lawan masih aman dan belum dekat menang
+    if (twosCount > 0 && handLen > 7 && minOpp > 5 && !boss && remStruct.turnsToEmpty > 2) {
+      score -= 16;
+    } else if (twosCount > 0 && (minOpp <= 4 || remStruct.turnsToEmpty <= 2)) {
+      score += 14;
+    }
+  }
+
+  return score;
+}
+
+/**
+ * Memilih langkah Big Two menggunakan Style-Guided Tactical AI:
+ * menggabungkan gaya bermain hasil rekaman Anda dengan optimasi struktur sisa tangan,
+ * card counting, dan strategi akhir ronde.
  */
 export function chooseStyledBigTwoMove(gameState, botId, modelIn = null) {
   const hand = gameState?.hands?.[botId] || [];
@@ -397,7 +684,6 @@ export function chooseStyledBigTwoMove(gameState, botId, modelIn = null) {
   if (!isFreeTurn && gameState.passedPlayers?.includes(botId)) return { action: 'pass' };
 
   const ctx = buildDecisionContext(gameState, botId);
-  // Safety: never choose suicidal moves (aturan kartu 2) when an alternative exists
   let pool = ctx.candidates.filter((c) => c.isPass || !c.suicidal);
   if (pool.length === 0 || (isFreeTurn && pool.every((c) => c.isPass))) {
     return chooseBigTwoBotMove(gameState, botId);
@@ -405,12 +691,22 @@ export function chooseStyledBigTwoMove(gameState, botId, modelIn = null) {
 
   const model = modelIn || loadStyleModel();
   const w = model.weights[ctx.mode];
+  const baseStruct = evaluateHandStructure(ctx.hand);
+  const totalDecisions = model.stats?.totalDecisions || 0;
+
+  // Bobot gaya mengecil saat kondisi kritis agar bot tetap tajam di akhir ronde
+  const isCritical = ctx.minOpp <= 3 || ctx.hand.length <= 4;
+  const styleScale = isCritical ? 0.2 : totalDecisions < 15 ? 0.15 : 0.65;
+
   let best = null;
   let bestScore = -Infinity;
   for (const cand of pool) {
-    const s = dot(w, featurize(ctx, cand)) + Math.random() * 0.05; // tiny tie-break noise
-    if (s > bestScore) {
-      bestScore = s;
+    const tacticalScore = scoreTacticalMove(ctx, cand, baseStruct, gameState, botId);
+    const rawStyle = dot(w, featurize(ctx, cand));
+    const clampedStyle = Math.max(-8, Math.min(8, rawStyle));
+    const total = tacticalScore + styleScale * clampedStyle;
+    if (total > bestScore) {
+      bestScore = total;
       best = cand;
     }
   }
@@ -421,37 +717,84 @@ export function chooseStyledBigTwoMove(gameState, botId, modelIn = null) {
 }
 
 // ---------------------------------------------------------------------------
-// Profile summary for the UI panel
+// Profile summary & Gameplay Insights for the UI panel
 // ---------------------------------------------------------------------------
 export function summarizeStyleModel(model = loadStyleModel()) {
   const s = model.stats || {};
   const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
   const recent = s.recentPredictions || [];
-  const similarity = recent.length ? Math.round((recent.reduce((a, b) => a + b, 0) / recent.length) * 100) : 0;
+  const similarity = recent.length
+    ? Math.round((recent.reduce((a, b) => a + b, 0) / recent.length) * 100)
+    : 0;
   const totalLeads = Object.values(s.leadSizeCounts || {}).reduce((a, b) => a + b, 0);
   const favLead = Object.entries(s.leadSizeCounts || {}).sort((a, b) => b[1] - a[1])[0];
   const sizeLabel = { 1: 'Single', 2: 'Pair', 3: 'Triple', 5: 'Kombinasi 5 Kartu' };
   const decided = (s.strongPlays || 0) + (s.weakPlays || 0);
 
+  const passRate = pct(s.passWhenCouldBeat || 0, s.respondOpportunities || 0);
+  const aggression = decided > 0 ? pct(s.strongPlays || 0, decided) : 0;
+  const twosEarlyRate = pct(
+    s.twosPlayedEarly || 0,
+    Math.max(1, (s.leadCount || 0) + (s.respondCount || 0))
+  );
+  const breakRate = pct(
+    s.breaksGroupCount || 0,
+    Math.max(1, (s.leadCount || 0) + (s.respondCount || 0))
+  );
+
   let level = 'Belum Belajar';
-  if (s.totalDecisions >= 150) level = 'Sangat Mirip';
-  else if (s.totalDecisions >= 60) level = 'Cukup Mirip';
+  if (s.totalDecisions >= 150) level = 'Sangat Terlatih';
+  else if (s.totalDecisions >= 60) level = 'Cukup Terlatih';
   else if (s.totalDecisions >= 20) level = 'Mulai Belajar';
   else if (s.totalDecisions > 0) level = 'Baru Merekam';
 
+  // Analisis otomatis kebiasaan + cara bot mengoptimalkannya
+  const insights = [];
+  if (s.totalDecisions >= 10) {
+    if (passRate >= 45) {
+      insights.push(
+        'Anda sering menahan/Pass saat bisa melawan — bot meniru kesabaran Anda, namun otomatis memblokir jika lawan sisa ≤ 4 kartu.'
+      );
+    } else if (passRate <= 20) {
+      insights.push(
+        'Gaya Anda agresif menekan meja — bot ikut agresif mengambil kendali sambil menjaga struktur kombinasi agar tidak pecah.'
+      );
+    }
+    if (twosEarlyRate >= 15) {
+      insights.push(
+        'Anda cukup berani memakai kartu 2 di awal — bot mengoptimalkannya hanya saat kartu 2 tersebut jadi Boss Card atau dibutuhkan membuang sampah.'
+      );
+    } else {
+      insights.push(
+        'Anda hemat menyimpan kartu 2 — bot ikut menyimpannya untuk kontrol akhir ronde kecuali situasi mendesak.'
+      );
+    }
+    if (breakRate >= 25) {
+      insights.push(
+        'Terekam cukup sering memecah Pair/Triple — bot memperbaiki ini dengan menjaga keutuhan kombinasi agar tidak tersangkut banyak kartu.'
+      );
+    }
+  }
+
   return {
     totalDecisions: s.totalDecisions || 0,
+    roundsRecorded: s.roundsRecorded || 0,
+    winsRecorded: s.winsRecorded || 0,
     leadCount: s.leadCount || 0,
     respondCount: s.respondCount || 0,
     similarity,
     similaritySample: recent.length,
     level,
-    passRate: pct(s.passWhenCouldBeat || 0, s.respondOpportunities || 0),
-    aggression: decided > 0 ? pct(s.strongPlays || 0, decided) : 0,
-    twosEarlyRate: pct(s.twosPlayedEarly || 0, Math.max(1, (s.leadCount || 0) + (s.respondCount || 0))),
-    favoriteLead: favLead && favLead[1] > 0 ? `${sizeLabel[favLead[0]] || favLead[0]} (${pct(favLead[1], totalLeads)}%)` : '-',
+    passRate,
+    aggression,
+    twosEarlyRate,
+    favoriteLead:
+      favLead && favLead[1] > 0
+        ? `${sizeLabel[favLead[0]] || favLead[0]} (${pct(favLead[1], totalLeads)}%)`
+        : '-',
     leadSizeCounts: s.leadSizeCounts || {},
     baselineAgreement: pct(s.baselineAgreement || 0, s.totalDecisions || 0),
+    insights,
     updatedAt: model.updatedAt,
   };
 }
